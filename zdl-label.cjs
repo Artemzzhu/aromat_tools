@@ -222,7 +222,7 @@ async function convertZdl(bytes, updates = {}) {
   const [sans, bold, serif] = await Promise.all((await systemFonts()).map((data) => pdf.embedFont(data, { subset: true })))
   const logo = await pdf.embedPng(layout.png)
   const page = pdf.addPage([targetWidth, targetHeight])
-  const margin = 3.5
+  const margin = 2.8
   const lineWidth = targetWidth - margin * 2
 
   function drawCentered(text, font, size, baseline) {
@@ -233,16 +233,16 @@ async function convertZdl(bytes, updates = {}) {
     })
   }
 
-  const fitted = logo.scaleToFit(lineWidth, 11)
+  const fitted = logo.scaleToFit(lineWidth, 12)
   page.drawImage(logo, {
-    ...fitted, x: (targetWidth - fitted.width) / 2, y: 57 + (11 - fitted.height) / 2
+    ...fitted, x: (targetWidth - fitted.width) / 2, y: 57.6 + (12 - fitted.height) / 2
   })
-  drawCentered(layout.titleText, serif, 13, 45.3)
+  drawCentered(layout.titleText, serif, 14, 46.2)
   const weight = layout.weightText.replace(/^(\d+)(?=\p{L})/u, '$1 ')
-  drawCentered(layout.skuText + '  ·  ' + weight, bold, 8, 36.9)
-  drawEan(page, sans, { x: margin, y: 15, width: lineWidth, height: 19 }, layout.ean)
-  drawCentered('Изготовлено: ' + manufactured, bold, 7, 8.8)
-  drawCentered('Годен до: ' + expires, bold, 7, 2)
+  drawCentered(layout.skuText + '  ·  ' + weight, bold, 8.5, 37.6)
+  drawEan(page, sans, { x: margin, y: 18, width: lineWidth, height: 17.2 }, layout.ean)
+  drawCentered('Изготовлено: ' + manufactured, bold, 7.6, 11.5)
+  drawCentered('Годен до: ' + expires, bold, 7.6, 4)
   return { pdf: await pdf.save(), manufactured, expires }
 }
 
