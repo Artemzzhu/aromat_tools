@@ -268,7 +268,7 @@ async function convertZdl(bytes, updates = {}) {
       ...fitted, x: (targetWidth - fitted.width) / 2, y: 58 + (12 - fitted.height) / 2
     })
   }
-  drawCentered(layout.titleText, serif, 14, 47.1)
+  drawCentered(layout.titleText, layout.category ? bold : serif, 14, 47.1)
   drawCentered(skuLine, bold, 8.5, 39)
   drawEan(page, bold, { x: margin, y: 27.5, width: lineWidth, height: 9.4 }, 20, layout.ean)
   drawCentered('Изготовлено: ' + manufactured, bold, 7.6, 12.3)

@@ -23,7 +23,7 @@ const expiresField = byId('zdl-expires')
 const previewDates = byId('zdl-preview')
 const dateStatus = byId('zdl-status')
 
-const currentZdlLayout = 5
+const currentZdlLayout = 6
 const labels = []
 let printers = []
 let busy = false
