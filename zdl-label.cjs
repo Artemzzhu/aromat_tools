@@ -22,7 +22,7 @@ class ZdlError extends Error {
 }
 
 function unsupported() {
-  return new ZdlError('Этот макет ZDL не поддерживается. Нужен шаблон DesignPro того же типа, что и «ДОЛЬЧЕ ВИТА — БАККАРА».')
+  return new ZdlError('Этот макет ZDL не поддерживается. Поддерживаются проверенные макеты DesignPro для Dolce Vita и Brocéliande.')
 }
 
 function extractContents(bytes) {
@@ -119,7 +119,9 @@ function parseLayout(bytes) {
   const contents = extractContents(bytes)
   const template = classOffset(contents, 'CTemplateInfo')
   const layer = classOffset(contents, 'CGELayerArray', template)
-  if (contents.readUInt16LE(layer) !== 8) throw unsupported()
+  if (layer + 2 > contents.length) throw unsupported()
+  const objectCount = contents.readUInt16LE(layer)
+  if (objectCount !== 8 && objectCount !== 9) throw unsupported()
   const size = /\b(\d+(?:[.,]\d+)?)\s*[xх]\s*(\d+(?:[.,]\d+)?)/i.exec(cyrillic.decode(contents.subarray(template, layer)))
   if (!size) throw unsupported()
   const [width, height] = size.slice(1).map((value) => Number(value.replace(',', '.')) * pointsPerMillimeter)
@@ -127,23 +129,47 @@ function parseLayout(bytes) {
 
   const first = classOffset(contents, 'CGETextRect', layer)
   const barcode = classOffset(contents, 'CGEBarcode', first)
-  const frame = classOffset(contents, 'CGERectangle', barcode)
-  const bitmap = classOffset(contents, 'CGEBitmap', frame)
+  const frame = objectCount === 8 ? classOffset(contents, 'CGERectangle', barcode) : null
+  const bitmap = classOffset(contents, 'CGEBitmap', frame ?? barcode)
   const end = classOffset(contents, 'CGELabel', bitmap)
-  const titles = textRectangles(contents, first, barcode)
-  const descriptions = textRectangles(contents, barcode, frame)
-  const weights = textRectangles(contents, frame, bitmap)
-  if (titles.length !== 1 || descriptions.length !== 2 || weights.length !== 1 ||
-      textValue(contents, first, titles[0]) !== '') throw unsupported()
-  const [title] = titles
-  const [dates, sku] = descriptions
-  const [weight] = weights
-
+  const { png, pos } = readLogo(contents, bitmap, end)
+  const titles = [first, ...textRectangles(contents, first, barcode)]
+  if (titles.length > 2 || (titles.length === 2 && textValue(contents, first, titles[1]) !== '')) {
+    throw unsupported()
+  }
+  const title = titles.at(-1)
   const titleText = textValue(contents, title, barcode)
-  const skuText = textValue(contents, sku, frame)
-  const weightText = textValue(contents, weight, bitmap)
-  const ean = textValue(contents, barcode, dates)
-  const dateText = textValue(contents, dates, sku)
+
+  let ean
+  let category = ''
+  let skuText
+  let weightText
+  let dateText
+  let rectangles
+  if (objectCount === 8) {
+    const descriptions = textRectangles(contents, barcode, frame)
+    const weights = textRectangles(contents, frame, bitmap)
+    if (descriptions.length !== 2 || weights.length !== 1) throw unsupported()
+    const [dates, sku] = descriptions
+    const [weight] = weights
+    ean = textValue(contents, barcode, dates)
+    dateText = textValue(contents, dates, sku)
+    skuText = textValue(contents, sku, frame)
+    weightText = textValue(contents, weight, bitmap)
+    rectangles = [dates, sku, frame, weight]
+  } else {
+    const descriptions = textRectangles(contents, pos + 20, end)
+    if (descriptions.length !== 4) throw unsupported()
+    const [dates, categoryStart, sku, weight] = descriptions
+    ean = textValue(contents, barcode, bitmap)
+    dateText = textValue(contents, dates, categoryStart)
+    category = textValue(contents, categoryStart, sku)
+    if (!/^КОФЕ (МОЛОТЫЙ|ЗЕРНОВОЙ)$/iu.test(category)) throw unsupported()
+    skuText = textValue(contents, sku, weight)
+    weightText = textValue(contents, weight, end)
+    rectangles = descriptions
+  }
+
   const dateFields = /^Изготовлено:\s*(\d{2}\.\d{4})\s*Годен до:\s*(\d{2}\.\d{4})$/u.exec(dateText)
   if (!titleText || !skuText || !weightText || !/^\d{13}$/.test(ean) ||
       !dateFields || !monthPattern.test(dateFields[1]) || !monthPattern.test(dateFields[2])) throw unsupported()
@@ -151,11 +177,10 @@ function parseLayout(bytes) {
   const checksum = digits.slice(0, 12).reduce((sum, digit, index) => sum + digit * (index % 2 ? 3 : 1), 0)
   if ((10 - checksum % 10) % 10 !== digits[12]) throw new ZdlError('В шаблоне ZDL некорректный штрихкод EAN-13.')
 
-  const { png, pos } = readLogo(contents, bitmap, end)
-  for (const offset of [title, sku, dates, weight, frame, barcode, pos]) {
+  for (const offset of [...titles, barcode, pos, ...rectangles]) {
     validateGeometry(contents, offset, width, height)
   }
-  return { ean, png, titleText, skuText, weightText, manufactured: dateFields[1], expires: dateFields[2] }
+  return { ean, png, titleText, category, skuText, weightText, manufactured: dateFields[1], expires: dateFields[2] }
 }
 
 async function systemFonts() {
@@ -223,21 +248,32 @@ async function convertZdl(bytes, updates = {}) {
   const margin = 2.8
   const lineWidth = targetWidth - margin * 2
 
-  function drawCentered(text, font, size, baseline) {
-    const fontSize = Math.min(size, lineWidth / font.widthOfTextAtSize(text, 1))
+  function drawCentered(text, font, size, baseline, left = margin, width = lineWidth) {
+    const fontSize = Math.min(size, width / font.widthOfTextAtSize(text, 1))
     page.drawText(text, {
-      x: (targetWidth - font.widthOfTextAtSize(text, fontSize)) / 2,
+      x: left + (width - font.widthOfTextAtSize(text, fontSize)) / 2,
       y: baseline, font, size: fontSize
     })
   }
 
-  const fitted = logo.scaleToFit(lineWidth, 12)
-  page.drawImage(logo, {
-    ...fitted, x: (targetWidth - fitted.width) / 2, y: 58 + (12 - fitted.height) / 2
-  })
-  drawCentered(layout.titleText, serif, 14, 47.1)
   const weight = layout.weightText.replace(/^(\d+)(?=\p{L})/u, '$1 ')
-  drawCentered(layout.skuText + '  ·  ' + weight, bold, 8.5, 39)
+  const skuLine = layout.skuText + '  ·  ' + weight
+  if (layout.category) {
+    const fitted = logo.scaleToFit(32, 19)
+    page.drawImage(logo, { ...fitted, x: margin + (32 - fitted.width) / 2, y: 50 + (19 - fitted.height) / 2 })
+    const headerLeft = margin + 35
+    const headerWidth = lineWidth - 35
+    drawCentered(layout.category, bold, 9, 61.5, headerLeft, headerWidth)
+    drawCentered(skuLine, bold, 7.5, 52, headerLeft, headerWidth)
+    drawCentered(layout.titleText, serif, 13, 39.3)
+  } else {
+    const fitted = logo.scaleToFit(lineWidth, 12)
+    page.drawImage(logo, {
+      ...fitted, x: (targetWidth - fitted.width) / 2, y: 58 + (12 - fitted.height) / 2
+    })
+    drawCentered(layout.titleText, serif, 14, 47.1)
+    drawCentered(skuLine, bold, 8.5, 39)
+  }
   drawEan(page, bold, { x: margin, y: 27.5, width: lineWidth, height: 9.4 }, 20, layout.ean)
   drawCentered('Изготовлено: ' + manufactured, bold, 7.6, 12.3)
   drawCentered('Годен до: ' + expires, bold, 7.6, 5.5)
