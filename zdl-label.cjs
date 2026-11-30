@@ -3,7 +3,7 @@ const path = require('node:path')
 const CFB = require('cfb')
 const { PNG } = require('pngjs')
 const fontkit = require('@pdf-lib/fontkit')
-const { PDFDocument, degrees, rgb } = require('pdf-lib')
+const { PDFDocument } = require('pdf-lib')
 const bwip = require('bwip-js')
 
 const maxBytes = 4 * 1024 * 1024
@@ -54,7 +54,7 @@ function textValue(contents, start, end) {
   return cyrillic.decode(Uint8Array.from(chars)).trim()
 }
 
-function geometry(contents, offset, width, height) {
+function validateGeometry(contents, offset, width, height) {
   if (offset < 0 || offset + 20 > contents.length || contents.readUInt32LE(offset) !== 40) {
     throw unsupported()
   }
@@ -63,7 +63,6 @@ function geometry(contents, offset, width, height) {
   if (left < 0 || top > 0 || right <= left || bottom >= top || right > width + 0.1 || -bottom > height + 0.1) {
     throw unsupported()
   }
-  return { x: left, y: height + bottom, width: right - left, height: top - bottom }
 }
 
 function classOffset(contents, name, start = 8) {
@@ -153,11 +152,10 @@ function parseLayout(bytes) {
   if ((10 - checksum % 10) % 10 !== digits[12]) throw new ZdlError('В шаблоне ZDL некорректный штрихкод EAN-13.')
 
   const { png, pos } = readLogo(contents, bitmap, end)
-  const box = (offset) => geometry(contents, offset, width, height)
-  return { width, height, ean, png, titleText, skuText, weightText,
-    manufactured: dateFields[1], expires: dateFields[2],
-    title: box(title), sku: box(sku), dates: box(dates), weight: box(weight), frame: box(frame),
-    barcode: box(barcode), logo: box(pos) }
+  for (const offset of [title, sku, dates, weight, frame, barcode, pos]) {
+    validateGeometry(contents, offset, width, height)
+  }
+  return { ean, png, titleText, skuText, weightText, manufactured: dateFields[1], expires: dateFields[2] }
 }
 
 async function systemFonts() {
@@ -195,7 +193,7 @@ function drawEan(page, font, box, ean) {
     }
     position += count
   }
-  const size = Math.min(8, 5.4 * module)
+  const size = Math.min(8, 6.8 * module)
   const digitAt = (digit, units) => page.drawText(digit, {
     x: barsX + units * module - font.widthOfTextAtSize(digit, size) / 2, y: box.y + 1, font, size
   })
@@ -224,49 +222,27 @@ async function convertZdl(bytes, updates = {}) {
   const [sans, bold, serif] = await Promise.all((await systemFonts()).map((data) => pdf.embedFont(data, { subset: true })))
   const logo = await pdf.embedPng(layout.png)
   const page = pdf.addPage([targetWidth, targetHeight])
-  const scale = Math.min(targetWidth / layout.width, targetHeight / layout.height)
-  const offsetX = (targetWidth - layout.width * scale) / 2
-  const offsetY = (targetHeight - layout.height * scale) / 2
-  const boxOnPage = ({ x, y, width, height }) => ({
-    x: offsetX + x * scale, y: offsetY + y * scale, width: width * scale, height: height * scale
-  })
+  const margin = 3.5
+  const lineWidth = targetWidth - margin * 2
 
-  function drawText(text, font, size, area) {
-    const box = boxOnPage(area)
-    const fontSize = Math.min(size * scale, box.width / font.widthOfTextAtSize(text, 1))
-    const textHeight = font.heightAtSize(fontSize, { descender: false })
+  function drawCentered(text, font, size, baseline) {
+    const fontSize = Math.min(size, lineWidth / font.widthOfTextAtSize(text, 1))
     page.drawText(text, {
-      x: box.x + (box.width - font.widthOfTextAtSize(text, fontSize)) / 2,
-      y: box.y + (box.height - textHeight) / 2, font, size: fontSize
+      x: (targetWidth - font.widthOfTextAtSize(text, fontSize)) / 2,
+      y: baseline, font, size: fontSize
     })
   }
 
-  function drawRotated(lines, font, size, area) {
-    const box = boxOnPage(area)
-    const rowWidth = box.width / lines.length
-    for (const [index, line] of lines.entries()) {
-      const fontSize = Math.min(size * scale, box.height / font.widthOfTextAtSize(line, 1))
-      const textHeight = font.heightAtSize(fontSize, { descender: false })
-      page.drawText(line, {
-        x: box.x + box.width - (index + 0.5) * rowWidth - textHeight / 2,
-        y: box.y + (box.height + font.widthOfTextAtSize(line, fontSize)) / 2,
-        font, size: fontSize, rotate: degrees(270)
-      })
-    }
-  }
-
-  const imageBox = boxOnPage(layout.logo)
-  const fitted = logo.scaleToFit(imageBox.width, imageBox.height)
+  const fitted = logo.scaleToFit(lineWidth, 11)
   page.drawImage(logo, {
-    ...fitted, x: imageBox.x + (imageBox.width - fitted.width) / 2,
-    y: imageBox.y + (imageBox.height - fitted.height) / 2
+    ...fitted, x: (targetWidth - fitted.width) / 2, y: 57 + (11 - fitted.height) / 2
   })
-  drawText(layout.skuText, sans, 10, layout.sku)
-  drawText(layout.titleText, serif, 16, layout.title)
-  page.drawRectangle({ ...boxOnPage(layout.frame), borderWidth: 0.6 * scale, borderColor: rgb(0, 0, 0) })
-  drawRotated([layout.weightText], sans, 11, layout.weight)
-  drawRotated(['Изготовлено: ' + manufactured, 'Годен до: ' + expires], bold, 9, layout.dates)
-  drawEan(page, sans, boxOnPage(layout.barcode), layout.ean)
+  drawCentered(layout.titleText, serif, 13, 45.3)
+  const weight = layout.weightText.replace(/^(\d+)(?=\p{L})/u, '$1 ')
+  drawCentered(layout.skuText + '  ·  ' + weight, bold, 8, 36.9)
+  drawEan(page, sans, { x: margin, y: 15, width: lineWidth, height: 19 }, layout.ean)
+  drawCentered('Изготовлено: ' + manufactured, bold, 7, 8.8)
+  drawCentered('Годен до: ' + expires, bold, 7, 2)
   return { pdf: await pdf.save(), manufactured, expires }
 }
 

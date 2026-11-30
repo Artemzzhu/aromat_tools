@@ -23,6 +23,7 @@ const expiresField = byId('zdl-expires')
 const previewDates = byId('zdl-preview')
 const dateStatus = byId('zdl-status')
 
+const currentZdlLayout = 2
 const labels = []
 let printers = []
 let busy = false
@@ -46,7 +47,7 @@ function updateSelection() {
   review.disabled = blocked || (!count && labels.every(({ quantity }) => quantity.validity.valid))
 }
 
-function addLabel({ id, name, sourceId, page, dates }) {
+function addLabel({ id, name, sourceId, page, dates, layoutVersion }) {
   const row = rows.insertRow()
   const title = row.insertCell()
   title.textContent = name
@@ -67,7 +68,7 @@ function addLabel({ id, name, sourceId, page, dates }) {
   edit.setAttribute('aria-label', 'Изменить: ' + name)
   row.insertCell().append(edit)
 
-  const label = { id, name, sourceId, page, dates, quantity, edit }
+  const label = { id, name, sourceId, page, dates, layoutVersion, quantity, edit }
   labels.push(label)
   quantity.addEventListener('input', updateSelection)
   edit.addEventListener('click', async () => {
@@ -80,8 +81,10 @@ function addLabel({ id, name, sourceId, page, dates }) {
         const [[source], zdl] = await Promise.all([
           storage.readSources([label.sourceId]), storage.readTemplate(label.sourceId)
         ])
-        if (!source || !zdl) throw new Error('Исходный макет этикетки недоступен.')
-        entry = { ...label, source, zdl, canvas: await previewPdf(source) }
+        if (!zdl) throw new Error('Исходный макет этикетки недоступен.')
+        const pdf = label.layoutVersion === currentZdlLayout ? source : (await convertZdl(zdl, label.dates)).source
+        if (!pdf) throw new Error('PDF этикетки недоступен.')
+        entry = { ...label, source: pdf, zdl, canvas: await previewPdf(pdf) }
       }
       const result = await openLabelDialog(entry, true)
       if (result.action === 'delete') {
@@ -92,8 +95,7 @@ function addLabel({ id, name, sourceId, page, dates }) {
         focus = (labels[index] ?? labels[index - 1])?.edit ?? byId('choose-labels')
       } else if (result.action === 'apply') {
         if (result.dates) {
-          await storage.updateZdl(label.id, result.name, result.dates, result.source)
-          label.dates = result.dates
+          await saveZdlPdf(label, result.name, result.dates, result.source)
         } else {
           await storage.rename(label.id, result.name)
         }
@@ -192,6 +194,22 @@ async function convertZdl(bytes, dates) {
   return { source: result.pdf, dates: { manufactured: result.manufactured, expires: result.expires } }
 }
 
+async function saveZdlPdf(label, name, dates, source) {
+  await storage.updateZdl(label.id, name, dates, source, currentZdlLayout)
+  label.dates = dates
+  label.layoutVersion = currentZdlLayout
+}
+
+async function updateSelectedZdl(items) {
+  for (const { label } of items) {
+    if (!label.dates || label.layoutVersion === currentZdlLayout) continue
+    const zdl = await storage.readTemplate(label.sourceId)
+    if (!zdl) throw new Error('Исходный макет этикетки недоступен: ' + label.name)
+    const { source, dates } = await convertZdl(zdl, label.dates)
+    await saveZdlPdf(label, label.name, dates, source)
+  }
+}
+
 async function* readLabelFile(file) {
   if (/\.pdf$/i.test(file.name)) {
     if (file.size > 25 * 1024 * 1024) throw new Error('файл PDF больше 25 МБ')
@@ -204,7 +222,7 @@ async function* readLabelFile(file) {
   const converted = await convertZdl(zdl)
   const canvas = await previewPdf(converted.source)
   yield {
-    ...converted, zdl, canvas, name: file.name.replace(/\.zdl$/i, ''), sourceId: crypto.randomUUID(), page: 0
+    ...converted, zdl, canvas, layoutVersion: currentZdlLayout, name: file.name.replace(/\.zdl$/i, ''), sourceId: crypto.randomUUID(), page: 0
   }
 }
 
@@ -446,6 +464,7 @@ confirmation.addEventListener('close', async () => {
   updateSelection()
   printStatus.textContent = 'Готовим PDF…'
   try {
+    await updateSelectedZdl(items)
     const sourceIds = [...new Set(items.map(({ label }) => label.sourceId))]
     const sources = await storage.readSources(sourceIds)
     if (sources.some((source) => !(source instanceof Uint8Array))) {

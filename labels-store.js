@@ -46,7 +46,7 @@ function createLabelStore(db) {
       })
     },
 
-    add(name, { sourceId, source, page, zdl, dates }) {
+    add(name, { sourceId, source, page, zdl, dates, layoutVersion }) {
       return transaction('readwrite', (labels, sources) => {
         const existing = sources.getKey(sourceId)
         existing.onsuccess = () => {
@@ -56,6 +56,7 @@ function createLabelStore(db) {
         if (zdl) {
           sources.add(zdl, templateKey(sourceId))
           data.dates = dates
+          data.layoutVersion = layoutVersion
         }
         const record = labels.add(data)
         return () => record.result
@@ -71,7 +72,7 @@ function createLabelStore(db) {
       })
     },
 
-    updateZdl(id, name, dates, pdf) {
+    updateZdl(id, name, dates, pdf, layoutVersion) {
       return transaction('readwrite', (labels, sources) => {
         const record = labels.get(id)
         record.onsuccess = () => {
@@ -81,7 +82,7 @@ function createLabelStore(db) {
             return
           }
           sources.put(pdf, label.sourceId)
-          labels.put({ ...label, name, dates })
+          labels.put({ ...label, name, dates, layoutVersion })
         }
       })
     },
