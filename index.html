@@ -8,11 +8,13 @@
   <link rel="icon" type="image/svg+xml" href="assets/aromat-mark.svg">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="ozon/style.css">
+  <link rel="stylesheet" href="gtd/style.css">
   <script defer src="renderer.js"></script>
   <script type="module" src="labels.js"></script>
   <script defer src="marking-scan.js"></script>
   <script defer src="scan.js"></script>
   <script defer src="ozon/ui.js"></script>
+  <script defer src="gtd/ui.js"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -33,6 +35,7 @@
       <button type="button" data-screen="print"><svg aria-hidden="true"><use href="#printer"></use></svg>Печать этикеток</button>
       <button type="button" data-screen="scan"><svg aria-hidden="true"><use href="#scan-icon"></use></svg>Дублер Честного знака</button>
       <button type="button" data-screen="ozon-fbo"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Поставки Ozon FBO</button>
+      <button type="button" data-screen="gtd"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Заполнение ГТД</button>
     </nav>
   </aside>
   <main>
@@ -65,6 +68,12 @@
             <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
             <span class="card-title">Поставки Ozon FBO</span>
             <span class="card-description">Заявленные количества по поставкам и выгрузка для 1С</span>
+            <span class="card-link">Открыть <svg aria-hidden="true"><use href="#arrow"></use></svg></span>
+          </button>
+          <button type="button" class="card" data-screen="gtd">
+            <span class="tile purple"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
+            <span class="card-title">Заполнение ГТД</span>
+            <span class="card-description">Подстановка ГТД в Excel из справочника товаров</span>
             <span class="card-link">Открыть <svg aria-hidden="true"><use href="#arrow"></use></svg></span>
           </button>
         </div>
@@ -265,6 +274,118 @@
           </table>
         </div>
       </dialog>
+    </section>
+    <section id="gtd" class="session" hidden>
+      <h1 tabindex="-1">Заполнение ГТД</h1>
+      <div class="tabs" role="group" aria-label="ГТД">
+        <button type="button" class="tab active" data-tab="processing" aria-pressed="true">Файл</button>
+        <button type="button" class="tab" data-tab="products" aria-pressed="false">Товары</button>
+      </div>
+      <p id="gtd-toast" role="status"></p>
+        <section id="gtd-processing" class="view active">
+          <header class="topbar">
+            <div>
+
+              <h2 id="gtd-file-title">Файл не выбран</h2>
+            </div>
+            <div class="actions">
+              <button id="gtd-open-file" class="primary">Загрузить Excel</button>
+              <button id="gtd-clear-file" disabled>Очистить</button>
+              <button id="gtd-save-file" class="primary" disabled>Сохранить</button>
+            </div>
+          </header>
+
+          <section id="gtd-drop-zone" class="drop-zone">
+            <strong>Перетащите Excel-файл сюда</strong>
+            <span>или нажмите "Загрузить Excel"</span>
+          </section>
+
+          <section class="metrics">
+            <div>
+              <span id="gtd-filled-count">0</span>
+              <p>заполнено</p>
+            </div>
+            <div>
+              <span id="gtd-missing-count">0</span>
+              <p>без совпадения</p>
+            </div>
+            <div>
+              <span id="gtd-sheet-name">-</span>
+              <p>лист</p>
+            </div>
+          </section>
+
+          <section class="table-wrap file-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Строка</th>
+                  <th>Название</th>
+                  <th>Артикул</th>
+                  <th>ГТД</th>
+                  <th>Статус</th>
+                </tr>
+              </thead>
+              <tbody id="gtd-file-rows">
+                <tr>
+                  <td colspan="5" class="empty">Нет данных</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </section>
+
+        <section id="gtd-products" class="view">
+          <header class="topbar">
+            <div>
+
+              <h2>Товары</h2>
+            </div>
+            <button type="button" id="gtd-import-products">Импортировать справочник</button>
+            <label class="search-field">
+              <span>Поиск</span>
+              <input id="gtd-product-search" autocomplete="off" placeholder="Название или артикул" />
+            </label>
+          </header>
+
+          <form id="gtd-product-form" class="product-form">
+            <input type="hidden" id="gtd-product-id" />
+            <label>
+              <span>Название</span>
+              <input id="gtd-product-name" autocomplete="off" required />
+            </label>
+            <label>
+              <span>Артикул</span>
+              <input id="gtd-product-sku" autocomplete="off" required />
+            </label>
+            <label>
+              <span>ГТД</span>
+              <input id="gtd-product-gtd" autocomplete="off" />
+            </label>
+            <div class="form-actions">
+              <button class="primary" type="submit">Сохранить</button>
+              <button id="gtd-reset-form" type="button">Очистить</button>
+            </div>
+          </form>
+
+          <section class="table-wrap products-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Название</th>
+                  <th>Артикул</th>
+                  <th>ГТД</th>
+                  <th class="narrow">Действия</th>
+                </tr>
+              </thead>
+              <tbody id="gtd-products-list">
+                <tr>
+                  <td colspan="4" class="empty">Справочник пуст</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </section>
     </section>
   </main>
 </body>

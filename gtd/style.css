@@ -1,0 +1,50 @@
+#gtd {
+  --gtd-line: #d1d9d1;
+  --gtd-panel: #f4f4ef;
+  --gtd-green: #285747;
+}
+#gtd .tabs, #gtd .actions, #gtd .form-actions, #gtd .topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+#gtd .tabs { margin: 18px 0; }
+#gtd .topbar { justify-content: space-between; margin-bottom: 12px; }
+#gtd .topbar h2 { font-size: 20px; overflow-wrap: anywhere; }
+#gtd .view { display: none; min-width: 0; }
+#gtd .view.active { display: block; }
+#gtd button, #gtd input {
+  border: 1px solid #aebbb1;
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+}
+#gtd button.primary, #gtd button.tab.active { background: var(--gtd-green); border-color: var(--gtd-green); color: #fff; }
+#gtd button:disabled { opacity: .55; cursor: default; }
+#gtd .drop-zone { display: grid; justify-content: center; text-align: center; margin-bottom: 12px; }
+#gtd .drop-zone.drag-over { border-color: var(--gtd-green); background: #dcefe4; }
+#gtd .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-bottom: 12px; }
+#gtd .metrics div, #gtd .product-form {
+  background: var(--gtd-panel);
+  border: 1px solid var(--gtd-line);
+  border-radius: 12px;
+  padding: 12px;
+}
+#gtd .metrics span { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+#gtd .metrics p { margin-top: 4px; font-size: 13px; }
+#gtd .product-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 12px; }
+#gtd label { display: grid; gap: 5px; min-width: 0; font-size: 13px; }
+#gtd .product-form label { flex: 1 1 145px; }
+#gtd .table-wrap { overflow: auto; max-height: 50vh; border: 1px solid var(--gtd-line); border-radius: 12px; background: var(--gtd-panel); }
+#gtd table { width: 100%; min-width: 520px; border-collapse: separate; border-spacing: 0; text-align: left; }
+#gtd th, #gtd td { padding: 8px; border-bottom: 1px solid var(--gtd-line); font-size: 13px; }
+#gtd th { position: sticky; top: 0; background: #e4eae2; }
+#gtd .row-actions { white-space: nowrap; }
+#gtd .row-actions button + button { margin-left: 4px; }
+#gtd-toast:empty { display: none; }
+#gtd-toast { margin: 8px 0 12px; color: #194839; font-size: 14px; }
+#gtd-toast.error { color: #982a37; }
