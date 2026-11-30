@@ -161,8 +161,8 @@ function parseLayout(bytes) {
 async function systemFonts() {
   const windows = process.platform === 'win32'
   const folder = path.join(process.env.WINDIR || 'C:\\Windows', 'Fonts')
-  const files = windows ? ['arial.ttf', 'arialbd.ttf', 'times.ttf']
-    : ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf', 'LiberationSerif-Regular.ttf']
+  const files = windows ? ['arialbd.ttf', 'times.ttf']
+    : ['LiberationSans-Bold.ttf', 'LiberationSerif-Regular.ttf']
   const candidates = windows ? [folder] : [
     '/usr/share/fonts/truetype/liberation2', '/usr/share/fonts/truetype/liberation'
   ]
@@ -176,26 +176,24 @@ async function systemFonts() {
   throw new ZdlError('Не найдены системные шрифты для печати этикетки ZDL.')
 }
 
-function drawEan(page, font, box, ean) {
+function drawEan(page, font, box, digitBaseline, ean) {
   const [{ sbs }] = bwip.raw({ bcid: 'ean13', text: ean })
   const module = box.width / 113
   const barsX = box.x + 11 * module
-  const aboveDigits = Math.min(10, box.height / 3)
-  const barHeight = box.height - aboveDigits
   let position = 0
   for (let i = 0; i < sbs.length; i++) {
     const count = sbs[i]
     if (i % 2 === 0) {
       const guard = position < 3 || (position >= 45 && position < 50) || position >= 92
-      const extension = guard ? Math.min(module * 4, aboveDigits / 2) : 0
-      page.drawRectangle({ x: barsX + position * module, y: box.y + aboveDigits - extension,
-        width: count * module, height: barHeight + extension })
+      const extension = guard ? Math.min(module, 1) : 0
+      page.drawRectangle({ x: barsX + position * module, y: box.y - extension,
+        width: count * module, height: box.height + extension })
     }
     position += count
   }
   const size = Math.min(8, 6.8 * module)
   const digitAt = (digit, units) => page.drawText(digit, {
-    x: barsX + units * module - font.widthOfTextAtSize(digit, size) / 2, y: box.y + 1, font, size
+    x: barsX + units * module - font.widthOfTextAtSize(digit, size) / 2, y: digitBaseline, font, size
   })
   digitAt(ean[0], -6)
   for (let i = 0; i < 6; i++) {
@@ -219,7 +217,7 @@ async function convertZdl(bytes, updates = {}) {
 
   const pdf = await PDFDocument.create()
   pdf.registerFontkit(fontkit)
-  const [sans, bold, serif] = await Promise.all((await systemFonts()).map((data) => pdf.embedFont(data, { subset: true })))
+  const [bold, serif] = await Promise.all((await systemFonts()).map((data) => pdf.embedFont(data, { subset: true })))
   const logo = await pdf.embedPng(layout.png)
   const page = pdf.addPage([targetWidth, targetHeight])
   const margin = 2.8
@@ -235,14 +233,14 @@ async function convertZdl(bytes, updates = {}) {
 
   const fitted = logo.scaleToFit(lineWidth, 12)
   page.drawImage(logo, {
-    ...fitted, x: (targetWidth - fitted.width) / 2, y: 57.6 + (12 - fitted.height) / 2
+    ...fitted, x: (targetWidth - fitted.width) / 2, y: 58 + (12 - fitted.height) / 2
   })
-  drawCentered(layout.titleText, serif, 14, 46.2)
+  drawCentered(layout.titleText, serif, 14, 47.1)
   const weight = layout.weightText.replace(/^(\d+)(?=\p{L})/u, '$1 ')
-  drawCentered(layout.skuText + '  ·  ' + weight, bold, 8.5, 37.6)
-  drawEan(page, sans, { x: margin, y: 18, width: lineWidth, height: 17.2 }, layout.ean)
-  drawCentered('Изготовлено: ' + manufactured, bold, 7.6, 11.5)
-  drawCentered('Годен до: ' + expires, bold, 7.6, 4)
+  drawCentered(layout.skuText + '  ·  ' + weight, bold, 8.5, 39)
+  drawEan(page, bold, { x: margin, y: 27.5, width: lineWidth, height: 9.4 }, 20, layout.ean)
+  drawCentered('Изготовлено: ' + manufactured, bold, 7.6, 12.3)
+  drawCentered('Годен до: ' + expires, bold, 7.6, 5.5)
   return { pdf: await pdf.save(), manufactured, expires }
 }
 
