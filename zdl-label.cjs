@@ -84,7 +84,7 @@ function textRectangles(contents, from, to) {
   return result
 }
 
-function readLogo(contents, bitmap, end) {
+function readLogo(contents, bitmap, end, includePixels) {
   const start = contents.indexOf('BM', bitmap, 'ascii')
   if (start < bitmap || start + 54 > end) throw unsupported()
   const size = contents.readUInt32LE(start + 2)
@@ -99,6 +99,8 @@ function readLogo(contents, bitmap, end) {
       width < 1 || rows < 1 || width * rows > 2000000 || ![24, 32].includes(bitDepth) ||
       contents.readUInt16LE(start + 26) !== 1 || contents.readUInt32LE(start + 30) !== 0 ||
       pixels + stride * rows > size) throw unsupported()
+  const pos = start + size
+  if (!includePixels) return { pos }
   const image = new PNG({ width, height: rows })
   const bytesPerPixel = bitDepth / 8
   for (let y = 0; y < rows; y++) {
@@ -112,7 +114,7 @@ function readLogo(contents, bitmap, end) {
       image.data[channel + 3] = 255
     }
   }
-  return { png: PNG.sync.write(image), pos: start + size }
+  return { png: PNG.sync.write(image), pos }
 }
 
 function parseLayout(bytes) {
@@ -132,7 +134,7 @@ function parseLayout(bytes) {
   const frame = objectCount === 8 ? classOffset(contents, 'CGERectangle', barcode) : null
   const bitmap = classOffset(contents, 'CGEBitmap', frame ?? barcode)
   const end = classOffset(contents, 'CGELabel', bitmap)
-  const { png, pos } = readLogo(contents, bitmap, end)
+  const { png, pos } = readLogo(contents, bitmap, end, objectCount === 8)
   const titles = [first, ...textRectangles(contents, first, barcode)]
   if (titles.length > 2 || (titles.length === 2 && textValue(contents, first, titles[1]) !== '')) {
     throw unsupported()
@@ -243,7 +245,6 @@ async function convertZdl(bytes, updates = {}) {
   const pdf = await PDFDocument.create()
   pdf.registerFontkit(fontkit)
   const [bold, serif] = await Promise.all((await systemFonts()).map((data) => pdf.embedFont(data, { subset: true })))
-  const logo = await pdf.embedPng(layout.png)
   const page = pdf.addPage([targetWidth, targetHeight])
   const margin = 2.8
   const lineWidth = targetWidth - margin * 2
@@ -259,21 +260,16 @@ async function convertZdl(bytes, updates = {}) {
   const weight = layout.weightText.replace(/^(\d+)(?=\p{L})/u, '$1 ')
   const skuLine = layout.skuText + '  ·  ' + weight
   if (layout.category) {
-    const fitted = logo.scaleToFit(32, 19)
-    page.drawImage(logo, { ...fitted, x: margin + (32 - fitted.width) / 2, y: 50 + (19 - fitted.height) / 2 })
-    const headerLeft = margin + 35
-    const headerWidth = lineWidth - 35
-    drawCentered(layout.category, bold, 9, 61.5, headerLeft, headerWidth)
-    drawCentered(skuLine, bold, 7.5, 52, headerLeft, headerWidth)
-    drawCentered(layout.titleText, serif, 13, 39.3)
+    drawCentered(layout.category, bold, 12, 57.5)
   } else {
+    const logo = await pdf.embedPng(layout.png)
     const fitted = logo.scaleToFit(lineWidth, 12)
     page.drawImage(logo, {
       ...fitted, x: (targetWidth - fitted.width) / 2, y: 58 + (12 - fitted.height) / 2
     })
-    drawCentered(layout.titleText, serif, 14, 47.1)
-    drawCentered(skuLine, bold, 8.5, 39)
   }
+  drawCentered(layout.titleText, serif, 14, 47.1)
+  drawCentered(skuLine, bold, 8.5, 39)
   drawEan(page, bold, { x: margin, y: 27.5, width: lineWidth, height: 9.4 }, 20, layout.ean)
   drawCentered('Изготовлено: ' + manufactured, bold, 7.6, 12.3)
   drawCentered('Годен до: ' + expires, bold, 7.6, 5.5)
