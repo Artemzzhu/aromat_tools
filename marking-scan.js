@@ -7,6 +7,10 @@ function normalizeMarkingScan(scan) {
   const compact = /^(01\d{14}21[!-~]{13})(93[!-~]{4})$/.exec(payload)
   if (compact) return compact[1] + '\x1d' + compact[2]
 
+  // The compact 91/92 layout has a fixed serial, key and padded 32-byte signature.
+  const signed = /^(01\d{14}21[!-~]{13})\x1d?(91[!-~]{4})\x1d?(92[A-Za-z0-9+/]{43}=)$/.exec(payload)
+  if (signed) return signed.slice(1).join('\x1d')
+
   const [serial, key, signature, extra] = payload.split('\x1d')
   if (!/^01\d{14}21[!-~]{1,20}$/.test(serial) || extra !== undefined) return null
   if (/^93[!-~]+$/.test(key ?? '') && signature === undefined) return payload
