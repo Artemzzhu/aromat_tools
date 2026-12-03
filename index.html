@@ -3,18 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; worker-src 'self'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; img-src 'self' https://*.yandex.net https://*.yandex.ru https://*.ozone.ru; worker-src 'self'; base-uri 'none'">
   <title>Aromat Tools</title>
   <link rel="icon" type="image/svg+xml" href="assets/aromat-mark.svg">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="ozon/style.css">
   <link rel="stylesheet" href="gtd/style.css">
+  <link rel="stylesheet" href="market/style.css">
   <script defer src="renderer.js"></script>
   <script type="module" src="labels.js"></script>
   <script defer src="marking-scan.js"></script>
   <script defer src="scan.js"></script>
   <script defer src="ozon/ui.js"></script>
   <script defer src="gtd/ui.js"></script>
+  <script defer src="market/ui.js"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -36,6 +38,7 @@
       <button type="button" data-screen="scan"><svg aria-hidden="true"><use href="#scan-icon"></use></svg>Дублер Честного знака</button>
       <button type="button" data-screen="ozon-fbo"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Поставки Ozon FBO</button>
       <button type="button" data-screen="gtd"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Заполнение ГТД</button>
+      <button type="button" data-screen="market"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Анализ акций Маркета</button>
     </nav>
   </aside>
   <main>
@@ -74,6 +77,12 @@
             <span class="tile purple"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
             <span class="card-title">Заполнение ГТД</span>
             <span class="card-description">Подстановка ГТД в Excel из справочника товаров</span>
+            <span class="card-link">Открыть <svg aria-hidden="true"><use href="#arrow"></use></svg></span>
+          </button>
+          <button type="button" class="card" data-screen="market">
+            <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
+            <span class="card-title">Анализ акций Яндекс Маркета</span>
+            <span class="card-description">Уровни «Бестселлеров» и экономика товаров</span>
             <span class="card-link">Открыть <svg aria-hidden="true"><use href="#arrow"></use></svg></span>
           </button>
         </div>
@@ -386,6 +395,149 @@
             </table>
           </section>
         </section>
+    </section>
+    <section id="market" class="session" hidden>
+      <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
+      <h1 tabindex="-1">Анализ акций Яндекс Маркета</h1>
+      <div class="market-panel">
+        <div class="market-controls">
+          <label>Кабинет <select id="market-account"></select></label>
+          <label>Магазин <select id="market-shop"></select></label>
+          <label>Акция <select id="market-promo"></select></label>
+          <button type="button" class="secondary-action" id="market-settings">Подключения</button>
+        </div>
+        <p id="market-promo-info"></p>
+        <div class="market-actions">
+          <button type="button" class="secondary-action" id="market-promos">Обновить акции</button>
+          <button type="button" class="print-action" id="market-sync">Синхронизировать товары</button>
+          <button type="button" class="secondary-action" id="market-ozon">Загрузить себестоимость Ozon</button>
+          <button type="button" class="secondary-action" id="market-limits">Ограничения</button>
+          <button type="button" class="secondary-action" id="market-match-rules">Сопоставление</button>
+          <button type="button" class="secondary-action" id="market-export">Экспорт в Excel</button>
+          <button type="button" class="secondary-action" id="market-reports">Отчёты Маркета</button>
+        </div>
+        <p id="market-status" role="status"></p>
+      </div>
+      <div class="market-panel" id="market-results" hidden>
+        <p id="market-dates"></p>
+        <p id="market-warning" role="status"></p>
+        <div class="market-stats" id="market-stats"></div>
+        <div class="market-controls">
+          <label>Поиск <input id="market-query" type="search" placeholder="Товар, артикул или SKU"></label>
+          <label>Товары <select id="market-filter">
+            <option value="all">Все</option><option value="selected">Выбранные</option>
+            <option value="participating">Участвуют</option><option value="withoutDiscount">Без снижения цены</option>
+            <option value="missing">Не хватает данных</option><option value="loss">Есть убыточный уровень</option>
+            <option value="review">Проверить связь с Ozon</option>
+          </select></label>
+          <label>Сортировка <select id="market-sort">
+            <option value="name">По названию</option><option value="price">По цене</option>
+            <option value="stock">По остатку</option><option value="profit">По прибыли</option>
+          </select></label>
+          <details id="market-columns"><summary>Столбцы</summary><div id="market-column-options"></div></details>
+        </div>
+        <div class="market-scroll" tabindex="0" aria-label="Таблица товаров акции">
+          <table><thead id="market-header"></thead><tbody id="market-rows"></tbody></table>
+        </div>
+        <div class="market-actions">
+          <button type="button" class="secondary-action" id="market-prev">Назад</button>
+          <span id="market-page"></span>
+          <button type="button" class="secondary-action" id="market-next">Далее</button>
+          <span id="market-selection"></span>
+          <button type="button" class="secondary-action" id="market-dry-run">Проверить участие (Dry Run)</button>
+        </div>
+      </div>
+      <dialog id="market-account-dialog" class="market-dialog" aria-labelledby="market-account-title">
+        <div class="market-dialog-title"><h2 id="market-account-title">Подключения Яндекс Маркета</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
+        <label>Подключение <select id="market-edit-account"></select></label>
+        <form id="market-credentials" class="market-controls" autocomplete="off">
+          <label>Название <input id="market-name" maxlength="100"></label>
+          <label>API-Key <input id="market-token" type="password" maxlength="2048" placeholder="Токен Яндекс Маркета"></label>
+          <label>Business ID <input id="market-business" inputmode="numeric" placeholder="Определится по токену"></label>
+          <label>Campaign ID <input id="market-campaign" inputmode="numeric" placeholder="Определится по токену"></label>
+          <label>Модель <select id="market-model"><option value="">По данным Маркета</option>
+            <option>FBY</option><option>FBS</option><option>DBS</option><option>Экспресс</option></select></label>
+        </form>
+        <p id="market-connection" role="status"></p>
+        <div class="market-actions">
+          <button type="button" class="secondary-action" id="market-check">Проверить подключение</button>
+          <button type="button" class="print-action" id="market-save">Сохранить</button>
+          <button type="button" class="secondary-action" id="market-delete">Удалить подключение</button>
+        </div>
+      </dialog>
+      <dialog id="market-item-dialog" class="market-dialog" aria-labelledby="market-item-title">
+        <div class="market-dialog-title"><h2 id="market-item-title"></h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
+        <p id="market-item-summary"></p>
+        <p id="market-item-metrics"></p>
+        <div class="market-scroll" tabindex="0" aria-label="Сценарии участия"><table>
+          <thead><tr><th>Уровень</th><th>Порог Маркета</th><th>Цена сценария</th><th>Прибыль/шт.</th><th>Маржа</th><th>Рост для сохранения прибыли</th></tr></thead>
+          <tbody id="market-scenarios"></tbody>
+        </table></div>
+        <details open><summary>Сопоставление с Ozon</summary>
+          <div class="market-controls">
+            <label>Товар Ozon <input id="market-ozon-query" type="search" placeholder="Название, артикул или штрихкод"></label>
+            <button type="button" class="secondary-action" id="market-ozon-search">Найти</button>
+            <button type="button" class="secondary-action" id="market-unlink">Отключить связь</button>
+          </div>
+          <div id="market-matches"></div>
+        </details>
+        <details open><summary>Себестоимость и расходы</summary>
+          <div class="market-controls">
+            <label>Себестоимость вручную, ₽ <input id="market-cost" inputmode="decimal" placeholder="Пусто — использовать Ozon"></label>
+            <label>Расходы от цены, % <input id="market-rate" inputmode="decimal"></label>
+            <label>Расходы на единицу, ₽ <input id="market-fixed" inputmode="decimal"></label>
+            <label class="market-checkbox"><input type="checkbox" id="market-exclude"> Исключить товар из рекомендаций</label>
+          </div>
+          <button type="button" class="print-action" id="market-save-profile">Сохранить расчёт</button>
+        </details>
+        <details><summary>История наблюдений</summary><div id="market-history"></div></details>
+        <p id="market-item-message" role="status"></p>
+      </dialog>
+      <dialog id="market-rules-dialog" class="market-dialog" aria-labelledby="market-rules-title">
+        <div class="market-dialog-title"><h2 id="market-rules-title">Сопоставление с Ozon</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
+        <div class="market-controls">
+          <label>Порог ручной проверки, баллы <input id="market-match-review" inputmode="numeric"></label>
+          <label>Порог автосопоставления, баллы <input id="market-match-auto" inputmode="numeric"></label>
+          <label>Обновление Ozon, часов <input id="market-ozon-interval" inputmode="numeric"></label>
+        </div>
+        <p id="market-rules-message" role="status"></p>
+        <button type="button" class="print-action" id="market-save-rules">Сохранить</button>
+      </dialog>
+      <dialog id="market-reports-dialog" class="market-dialog" aria-labelledby="market-reports-title">
+        <div class="market-dialog-title"><h2 id="market-reports-title">Отчёты Яндекс Маркета</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
+        <div class="market-controls">
+          <label>Отчёт <select id="market-report-type"><option value="orders">По заказам</option><option value="services">По услугам Маркета</option></select></label>
+          <label>С <input type="date" id="market-report-from"></label>
+          <label>По <input type="date" id="market-report-to"></label>
+          <button type="button" class="print-action" id="market-report-start">Заказать отчёт</button>
+        </div>
+        <p id="market-reports-message" role="status"></p>
+        <div class="market-scroll"><table>
+          <thead><tr><th>Отчёт</th><th>Период</th><th>Статус</th><th>Действие</th></tr></thead>
+          <tbody id="market-reports-list"></tbody>
+        </table></div>
+      </dialog>
+      <dialog id="market-dry-dialog" class="market-dialog" aria-labelledby="market-dry-title">
+        <div class="market-dialog-title"><h2 id="market-dry-title">Предварительная проверка участия</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
+        <p>Проверка использует текущие данные Маркета и не отправляет изменения.</p>
+        <div class="market-scroll" tabindex="0" aria-label="Результаты проверки"><table>
+          <thead><tr><th>Товар</th><th>Уровень</th><th>Цена</th><th>Прибыль/шт.</th><th>Результат</th></tr></thead>
+          <tbody id="market-dry-rows"></tbody>
+        </table></div>
+        <div class="market-actions"><button type="button" class="secondary-action" id="market-dry-prev">Назад</button>
+          <span id="market-dry-page"></span><button type="button" class="secondary-action" id="market-dry-next">Далее</button></div>
+      </dialog>
+      <dialog id="market-limits-dialog" class="market-dialog" aria-labelledby="market-limit-title">
+        <div class="market-dialog-title"><h2 id="market-limit-title">Ограничения для магазина</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
+        <div class="market-controls">
+          <label>Минимальная прибыль, ₽ <input id="market-min-unit" inputmode="decimal"></label>
+          <label>Минимальная маржа, % <input id="market-min-margin" inputmode="decimal"></label>
+          <label>Максимальная скидка, % <input id="market-max-discount" inputmode="decimal"></label>
+          <label>Минимальный остаток <input id="market-min-stock" inputmode="numeric"></label>
+        </div>
+        <p id="market-limits-message" role="status"></p>
+        <button type="button" class="print-action" id="market-save-limits">Сохранить и пересчитать</button>
+      </dialog>
     </section>
   </main>
 </body>

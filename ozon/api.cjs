@@ -2,7 +2,11 @@ const base = 'https://api-seller.ozon.ru'
 const paths = Object.freeze({
   list: '/v3/supply-order/list',
   get: '/v3/supply-order/get',
-  bundle: '/v1/supply-order/bundle'
+  bundle: '/v1/supply-order/bundle',
+  productList: '/v3/product/list',
+  productInfo: '/v3/product/info/list',
+  productPrices: '/v5/product/info/prices',
+  productAttributes: '/v4/product/info/attributes'
 })
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 

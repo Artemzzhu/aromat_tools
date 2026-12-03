@@ -216,6 +216,13 @@ function registerOzon() {
     }
     return saveWorkbook(event, input.period, { offerId, sku })
   })
+  return {
+    async readCatalog() {
+      const credentials = await requireCredentials()
+      const { loadOzonCatalog } = require('../market/ozon-catalog.cjs')
+      return { clientId: credentials.clientId, products: await loadOzonCatalog(getClient(credentials)) }
+    }
+  }
 }
 
 module.exports = { registerOzon }

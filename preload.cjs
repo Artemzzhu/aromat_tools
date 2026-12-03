@@ -33,3 +33,28 @@ contextBridge.exposeInMainWorld('gtdApi', {
   reapplyExcel: () => ipcRenderer.invoke('gtd:reapply'),
   saveExcel: () => ipcRenderer.invoke('gtd:save-excel')
 })
+
+contextBridge.exposeInMainWorld('marketApi', {
+  accounts: () => ipcRenderer.invoke('market:accounts'),
+  check: (data) => ipcRenderer.invoke('market:check', data),
+  saveAccount: (data) => ipcRenderer.invoke('market:save-account', data),
+  deleteAccount: (data) => ipcRenderer.invoke('market:delete-account', data),
+  promos: (data) => ipcRenderer.invoke('market:promos', data),
+  cached: (data) => ipcRenderer.invoke('market:cached', data),
+  sync: (data) => ipcRenderer.invoke('market:sync', data),
+  syncOzon: (data) => ipcRenderer.invoke('market:sync-ozon', data),
+  searchOzon: (data) => ipcRenderer.invoke('market:search-ozon', data),
+  link: (data) => ipcRenderer.invoke('market:link', data),
+  details: (data) => ipcRenderer.invoke('market:details', data),
+  profile: (data) => ipcRenderer.invoke('market:profile', data),
+  limits: (data) => ipcRenderer.invoke('market:limits', data),
+  export: (data) => ipcRenderer.invoke('market:export', data),
+  dryRun: (data) => ipcRenderer.invoke('market:dry-run', data),
+  reports: (data) => ipcRenderer.invoke('market:reports', data),
+  startReport: (data) => ipcRenderer.invoke('market:start-report', data),
+  reportStatus: (data) => ipcRenderer.invoke('market:report-status', data),
+  matchingRules: (data) => ipcRenderer.invoke('market:matching-rules', data),
+  onProgress: (callback) => {
+    ipcRenderer.on('market:progress', (_event, message) => callback(message))
+  }
+})
