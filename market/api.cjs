@@ -3,17 +3,17 @@ const base = 'https://api.partner.market.yandex.ru'
 const pathId = (id) => encodeURIComponent(String(id))
 
 function createMarketClient(token, { fetch = globalThis.fetch, wait = sleep } = {}) {
-  async function request(method, path, body, query = {}) {
+  async function request(method, path, body, query = {}, attempts = 4) {
     const url = new URL(base + path)
     for (const [name, value] of Object.entries(query)) if (value) url.searchParams.set(name, value)
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       let response
       try {
         response = await fetch(url.href, { method, redirect: 'error', signal: AbortSignal.timeout(25000),
           headers: { 'Api-Key': token, 'Content-Type': 'application/json' },
           body: body === undefined ? undefined : JSON.stringify(body) })
       } catch {
-        if (attempt === 3) throw new Error('Яндекс Маркет недоступен.')
+        if (attempt === attempts - 1) throw new Error('Яндекс Маркет недоступен.')
       }
       const code = response?.status
       if (response?.ok) {
@@ -24,7 +24,7 @@ function createMarketClient(token, { fetch = globalThis.fetch, wait = sleep } = 
       }
       if (response?.body) await response.body.cancel().catch(() => {})
       if (code === 401 || code === 403) throw new Error('Яндекс Маркет отклонил запрос. Проверьте токен и его права.')
-      if (code && code !== 429 && code !== 408 && code < 500 || attempt === 3) {
+      if (code && code !== 429 && code !== 408 && code < 500 || attempt === attempts - 1) {
         throw new Error('Яндекс Маркет вернул HTTP ' + code + '.')
       }
       const header = response?.headers.get('Retry-After')
@@ -69,6 +69,14 @@ function createMarketClient(token, { fetch = globalThis.fetch, wait = sleep } = 
       return request('POST', paths[kind], body, { format: 'FILE' })
     },
     reportInfo: (id) => request('GET', '/v2/reports/info/' + pathId(id)),
+    updateParticipation: (id, promoId, offers) => request('POST', business(id) + '/promos/offers/update',
+      { promoId, offers }, {}, 1),
+    deleteParticipation: (id, promoId, offerIds) => request('POST', business(id) + '/promos/offers/delete',
+      { promoId, offerIds, deleteAllOffers: false }, {}, 1),
+    orders: (businessId, campaignId, period) => pages('POST', '/v1/businesses/' + pathId(businessId) + '/orders', {
+      campaignIds: [Number(campaignId)], dates: { creationDateFrom: period.from, creationDateTo: period.to },
+      fake: false, sourcePlatforms: ['MARKET']
+    }, 'orders'),
     offerMappings: (id) => pages('POST', business(id) + '/offer-mappings', {}, 'offerMappings'),
     offers: (id, promoId) => pages('POST', business(id) + '/promos/offers', { promoId }, 'offers'),
     prices: (id) => pages('POST', campaign(id) + '/offer-prices', {}, 'offers'),

@@ -257,7 +257,8 @@ test('Market IPC connects, links catalog costs, synchronizes, polls and dry-runs
   assert.equal(synced.rows[0].cost, 34022)
   assert.equal(synced.rows[0].economics.best.promo, 50000)
   const preview = await call('dry-run', { ...scope, offerIds: [sample.offerId] })
-  assert.equal(preview[0].level, 'Лайт')
+  assert.equal(preview.rows[0].level, 'Лайт')
+  assert.equal(preview.rows[0].ready, false)
   const report = await call('start-report', { ...scope, kind: 'orders', from: '2026-10-01', to: '2026-11-30' })
   assert.equal((await call('report-status', { ...scope, id: report.id })).status, 'DONE')
   const local = JSON.parse(await fs.readFile(path.join(root, 'market', 'data.json'), 'utf8'))
@@ -265,4 +266,88 @@ test('Market IPC connects, links catalog costs, synchronizes, polls and dry-runs
   assert.equal(Object.values(local.history)[0].length, 1)
   assert.equal(local.dryRuns.length, 1)
   assert.doesNotMatch(JSON.stringify(local), /fixture-market-token|signature=private/)
+})
+
+test('Sales loads nonoverlapping 30-day windows, deduplicates orders and handles partial returns', async () => {
+  const { orderPeriods, loadSales, salesFor, estimateScenario } = require('../market/sales.cjs')
+  const now = Date.parse('2026-12-03T08:00:00Z')
+  const ranges = orderPeriods(91, now)
+  assert.equal(ranges.length, 4)
+  assert.equal(ranges[0].to, ranges[1].from)
+  assert.equal(ranges.at(-1).to, '2026-12-03')
+  const scope = { shop: '8', business: '7' }
+  const fixture = { orderId: 31, campaignId: 8, fake: false, creationDate: '2026-11-30T12:00:00+03:00',
+    status: 'PARTIALLY_RETURNED', items: [{ offerId: '0001', count: 10,
+      itemStatuses: [{ status: 'DELIVERED_TO_BUYER', count: 7 }, { status: 'RETURNED', count: 3 }] }] }
+  const sales = await loadSales({ orders: async (business, shop) => {
+    assert.equal(business, '7')
+    assert.equal(shop, '8')
+    return [fixture, { ...fixture, orderId: 32, fake: true }, { ...fixture, orderId: 33, campaignId: 12 }]
+  } }, scope, 90, () => {}, now)
+  assert.equal(JSON.stringify(sales).includes('orderId'), false)
+  const result = salesFor(sales, '0001', 10)
+  assert.deepEqual(result.windows[30], { delivered: 7, returned: 3, cancelled: 0, ordered: 10, uncertain: 0 })
+  assert.equal(salesFor(sales, 'unlisted', 10).windows[30].delivered, 0)
+  assert.equal(estimateScenario(result, 10, 1000, 900, 70).quantity, 10)
+  assert.equal(estimateScenario(result, 10, 1000, 900, 70).required, 8)
+  assert.equal(estimateScenario(salesFor(sales, 'unlisted', 10), 10, 1000, 900, 70), null)
+})
+
+test('Unresolved partial returns suppress projections instead of counting every unit as a sale', async () => {
+  const { loadSales, salesFor, estimateScenario } = require('../market/sales.cjs')
+  const now = Date.parse('2026-12-03T08:00:00Z')
+  const data = await loadSales({ orders: async () => [{ orderId: 1, campaignId: 8, creationDate: '2026-12-01',
+    status: 'PARTIALLY_RETURNED', items: [{ offerId: 'x', count: 3 }] }] }, { shop: '8' }, 90, () => {}, now)
+  const sale = salesFor(data, 'x', 30)
+  assert.equal(sale.windows[30].uncertain, 3)
+  assert.equal(estimateScenario(sale, 30, 1000, 900, 20), null)
+})
+
+test('Manual apply preserves the existing crossed price and verifies each response before reporting success', async () => {
+  const { applyParticipation, unchangedPlan } = require('../market/participation.cjs')
+  const rows = ['a', 'b', 'c'].map((offerId) => ({
+    ...row, offerId, crossedPrice: 60000, economics: economics(row, profile, limits)
+  }))
+  const ids = rows.map(({ offerId }) => offerId)
+  const plan = previewActions(rows, rows, ids)
+  assert.ok(plan.every(({ ready }) => ready))
+  assert.equal(unchangedPlan(plan, plan), true)
+  assert.equal(unchangedPlan(plan, [{ ...plan[0], price: 49000 }, ...plan.slice(1)]), false)
+  const result = await applyParticipation({
+    updateParticipation: async (scope, promo, offers) => {
+      assert.equal(scope, '7')
+      assert.equal(promo, 'action')
+      assert.deepEqual(offers.map(({ params }) => params.discountParams),
+        [{ price: 600, promoPrice: 500 }, { price: 600, promoPrice: 500 }, { price: 600, promoPrice: 500 }])
+      return { rejectedOffers: [{ offerId: 'b', reason: 'MAX_PROMO_PRICE_EXCEEDED' }],
+        warningOffers: [{ offerId: 'a', warnings: ['PROMO_CHECK'] }] }
+    },
+    offers: async () => [{ offerId: 'a', status: 'MANUAL', params: { discountParams: { promoPrice: 500 } } }]
+  }, { business: '7' }, 'action', 'upsert', plan)
+  assert.deepEqual(result.map(({ status }) => status), ['Подтверждено Маркетом', 'Маркет отклонил', 'Результат не подтверждён'])
+  assert.deepEqual(result[0].warnings, ['PROMO_CHECK'])
+})
+
+test('Participation request with an uncertain outcome is not retried and is verified against Market', async () => {
+  const { applyParticipation } = require('../market/participation.cjs')
+  let writes = 0
+  let reads = 0
+  const result = await applyParticipation({
+    deleteParticipation: async () => { writes++; throw new Error('test timeout') },
+    offers: async () => { reads++; return [{ offerId: 'a', status: 'NOT_PARTICIPATING' }] }
+  }, { business: '7' }, 'action', 'remove', [{ offerId: 'a', ready: true }])
+  assert.equal(writes, 1)
+  assert.equal(reads, 1)
+  assert.equal(result[0].status, 'Подтверждено Маркетом')
+})
+
+test('Market transport does not retry potentially applied participation writes', async () => {
+  let calls = 0
+  const client = createMarketClient('test', { wait: async () => {}, fetch: async (_url, options) => {
+    calls++
+    assert.deepEqual(JSON.parse(options.body), { promoId: 'id', offerIds: ['a'], deleteAllOffers: false })
+    return new Response(null, { status: 503 })
+  } })
+  await assert.rejects(client.deleteParticipation('7', 'id', ['a']), /503/)
+  assert.equal(calls, 1)
 })

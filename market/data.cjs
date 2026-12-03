@@ -1,5 +1,7 @@
 const { cents, characteristics, matchProduct, indexMatches, signature, economics, levels } = require('./analysis.cjs')
 
+const { salesFor } = require('./sales.cjs')
+
 const day = 86400000
 const key = (...parts) => JSON.stringify(parts)
 const uniqueBy = (items, identify) => [...new Map(items.map((item) => [identify(item), item])).values()]
@@ -10,7 +12,7 @@ function normalizeSnapshot({ catalog, prices, stocks, offers, syncedAt, warnings
     attributes: offer?.params ?? [], image: offer?.pictures?.[0], sku: mapping?.marketSku
   }]))
   const priceById = new Map(prices.filter(({ price }) => price?.currencyId === 'RUR')
-    .map(({ offerId, price }) => [offerId, cents(price.value)]))
+    .map(({ offerId, price }) => [offerId, { value: cents(price.value), crossed: cents(price.discountBase) }]))
   const stockById = new Map()
   const warehouseStocks = new Map()
   for (const warehouse of stocks) {
@@ -28,8 +30,8 @@ function normalizeSnapshot({ catalog, prices, stocks, offers, syncedAt, warnings
     return {
       ...mappings.get(item.offerId), offerId: item.offerId, status: item.status,
       name: mappings.get(item.offerId)?.name ?? item.offerId,
-      price: priceById.get(item.offerId) ?? null, stock: stockById.get(item.offerId) ?? null,
-      promoPrice: cents(params?.promoPrice), maxPromoPrice: cents(params?.maxPromoPrice),
+      price: priceById.get(item.offerId)?.value ?? null, crossedPrice: priceById.get(item.offerId)?.crossed ?? null, stock: stockById.get(item.offerId) ?? null,
+      promoPrice: cents(params?.promoPrice), promoCrossedPrice: cents(params?.price), maxPromoPrice: cents(params?.maxPromoPrice),
       autoShops: item.autoParticipatingDetails?.campaignIds ?? [],
       thresholds: Object.fromEntries(levels.map(([name]) => [name, cents(params?.bestPriceLevels?.[name])]))
     }
@@ -54,6 +56,7 @@ function buildRows(state, scope, snapshot, now = Date.now()) {
   const candidatesFor = indexMatches(products)
   const limits = state.limits?.[key(scope.account, scope.shop)] ?? { unit: 0, margin: 0, discount: 100, stock: 1 }
   const synchronized = state.ozon?.syncedAt
+  const sales = state.sales?.[key(scope.account, scope.shop)]
   const costHistory = new Map()
   for (const entry of state.costHistory ?? []) {
     if (entry.clientId !== state.ozon?.clientId) continue
@@ -86,7 +89,7 @@ function buildRows(state, scope, snapshot, now = Date.now()) {
       ozonId: match.product?.id, ozonOffer: match.product?.offerId, ozonPrice: cents(match.product?.price),
       candidates: match.candidates.slice(0, 5), matchStatus: match.status, financial,
       costHistory: (costHistory.get(match.product?.id) ?? []).slice(-20),
-      marketSyncedAt: snapshot.syncedAt }
+      sales: salesFor(sales, row.offerId, row.stock), marketSyncedAt: snapshot.syncedAt }
     return { ...analysis, economics: economics(analysis, financial, limits), automatic }
   })
 }

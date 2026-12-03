@@ -410,11 +410,13 @@
         <div class="market-actions">
           <button type="button" class="secondary-action" id="market-promos">Обновить акции</button>
           <button type="button" class="print-action" id="market-sync">Синхронизировать товары</button>
+          <button type="button" class="secondary-action" id="market-sales-open">История продаж</button>
           <button type="button" class="secondary-action" id="market-ozon">Загрузить себестоимость Ozon</button>
           <button type="button" class="secondary-action" id="market-limits">Ограничения</button>
           <button type="button" class="secondary-action" id="market-match-rules">Сопоставление</button>
           <button type="button" class="secondary-action" id="market-export">Экспорт в Excel</button>
           <button type="button" class="secondary-action" id="market-reports">Отчёты Маркета</button>
+          <button type="button" class="secondary-action" id="market-log">Журнал участия</button>
         </div>
         <p id="market-status" role="status"></p>
       </div>
@@ -445,6 +447,7 @@
           <button type="button" class="secondary-action" id="market-next">Далее</button>
           <span id="market-selection"></span>
           <button type="button" class="secondary-action" id="market-dry-run">Проверить участие (Dry Run)</button>
+          <button type="button" class="secondary-action" id="market-dry-remove">Проверить исключение</button>
         </div>
       </div>
       <dialog id="market-account-dialog" class="market-dialog" aria-labelledby="market-account-title">
@@ -491,7 +494,30 @@
           <button type="button" class="print-action" id="market-save-profile">Сохранить расчёт</button>
         </details>
         <details><summary>История наблюдений</summary><div id="market-history"></div></details>
+        <details><summary>Сценарии продаж</summary>
+          <p>Оценка на 30 дней по указанному росту. Надёжность низкая. Продажи ограничены текущим остатком.</p>
+          <p id="market-sales-summary"></p>
+          <div class="market-controls">
+            <label>Пессимистичный рост, % <input id="market-growth-low" inputmode="decimal" value="0"></label>
+            <label>Базовый рост, % <input id="market-growth-mid" inputmode="decimal" value="0"></label>
+            <label>Оптимистичный рост, % <input id="market-growth-high" inputmode="decimal" value="0"></label>
+            <button type="button" class="secondary-action" id="market-estimate">Рассчитать сценарии</button>
+          </div>
+          <div class="market-scroll"><table>
+            <thead><tr><th>Уровень</th><th>Нужно продать</th><th>Пессимистичный</th><th>Базовый</th><th>Оптимистичный</th></tr></thead>
+            <tbody id="market-estimates"></tbody>
+          </table></div>
+        </details>
         <p id="market-item-message" role="status"></p>
+      </dialog>
+      <dialog id="market-sales-dialog" class="market-dialog" aria-labelledby="market-sales-title">
+        <div class="market-dialog-title"><h2 id="market-sales-title">История продаж магазина</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
+        <p>Заказы группируются по дате оформления. Продажи учитывают товар, переданный покупателю, по последнему доступному статусу.</p>
+        <div class="market-controls">
+          <label>Дней истории <input id="market-sales-days" inputmode="numeric" value="90"></label>
+          <button type="button" class="print-action" id="market-sales-start">Загрузить заказы</button>
+        </div>
+        <p id="market-sales-message" role="status"></p>
       </dialog>
       <dialog id="market-rules-dialog" class="market-dialog" aria-labelledby="market-rules-title">
         <div class="market-dialog-title"><h2 id="market-rules-title">Сопоставление с Ozon</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
@@ -517,15 +543,23 @@
           <tbody id="market-reports-list"></tbody>
         </table></div>
       </dialog>
+      <dialog id="market-log-dialog" class="market-dialog" aria-labelledby="market-log-title">
+        <div class="market-dialog-title"><h2 id="market-log-title">Журнал участия</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
+        <p id="market-log-message" role="status"></p>
+        <div id="market-log-list"></div>
+      </dialog>
       <dialog id="market-dry-dialog" class="market-dialog" aria-labelledby="market-dry-title">
         <div class="market-dialog-title"><h2 id="market-dry-title">Предварительная проверка участия</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>
-        <p>Проверка использует текущие данные Маркета и не отправляет изменения.</p>
+        <p>Проверка использует текущие данные Маркета. Изменения отправляются после отдельного подтверждения.</p>
         <div class="market-scroll" tabindex="0" aria-label="Результаты проверки"><table>
           <thead><tr><th>Товар</th><th>Уровень</th><th>Цена</th><th>Прибыль/шт.</th><th>Результат</th></tr></thead>
           <tbody id="market-dry-rows"></tbody>
         </table></div>
         <div class="market-actions"><button type="button" class="secondary-action" id="market-dry-prev">Назад</button>
-          <span id="market-dry-page"></span><button type="button" class="secondary-action" id="market-dry-next">Далее</button></div>
+          <span id="market-dry-page"></span><button type="button" class="secondary-action" id="market-dry-next">Далее</button>
+          <button type="button" class="print-action" id="market-apply">Подтвердить готовые позиции</button>
+        </div>
+        <p id="market-dry-message" role="status"></p>
       </dialog>
       <dialog id="market-limits-dialog" class="market-dialog" aria-labelledby="market-limit-title">
         <div class="market-dialog-title"><h2 id="market-limit-title">Ограничения для магазина</h2><button class="secondary-action" type="button" data-market-close aria-label="Закрыть">×</button></div>

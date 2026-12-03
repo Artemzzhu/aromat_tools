@@ -84,7 +84,7 @@ function registerMarket(ozon) {
     if (reportCache?.id !== id || Date.now() >= reportCache.expires) {
       const rows = buildRows(state, scope, snapshot)
       reportCache = { id, expires: Date.now() + 60000, data: { ...snapshot, rows, ozonAt: state.ozon?.syncedAt,
-        limits: state.limits?.[shopKey(scope)], matchRules: state.matchRules } }
+        limits: state.limits?.[shopKey(scope)], matchRules: state.matchRules, salesAt: state.sales?.[shopKey(scope)]?.at } }
     }
     return reportCache.data
   }
@@ -189,6 +189,20 @@ function registerMarket(ozon) {
     await saveData(state)
     return state.ozon.syncedAt
   }
+  handle('sales', async (input, event) => {
+    const scope = await scopeFor(input)
+    const state = await store.data()
+    const days = Number(input.days)
+    if (!Number.isInteger(days) || days < 90 || days > 365) throw describe('Выберите глубину истории от 90 до 365 дней.')
+    const { loadSales } = require('./sales.cjs')
+    const sales = await loadSales(createMarketClient(scope.token), scope, days, (current, total) => {
+      if (!event.sender.isDestroyed()) event.sender.send('market:progress', 'Загружаем заказы · ' + current + ' из ' + total)
+    })
+    state.sales ??= {}
+    state.sales[shopKey(scope)] = sales
+    await saveData(state)
+    return { at: sales.at, from: sales.from, to: sales.to }
+  })
   handle('sync-ozon', async (input) => {
     const at = await syncOzon()
     if (input.account && input.shop && input.promo) {
@@ -237,7 +251,26 @@ function registerMarket(ozon) {
   })
   handle('details', async (input) => {
     const { state, scope, row } = await productContext(input)
-    return state.history?.[key(scope.account, scope.shop, row.offerId)] ?? []
+    const sales = state.sales?.[shopKey(scope)]?.byOffer?.[row.offerId]
+    return { observations: state.history?.[key(scope.account, scope.shop, row.offerId)] ?? [],
+      sales: Array.isArray(sales) ? sales.slice(-30) : [] }
+  })
+  handle('forecast', async (input) => {
+    const { state, scope } = await productContext(input)
+    const row = report(state, scope, input.promo)?.rows.find(({ offerId }) => offerId === input.offerId)
+    const growth = (Array.isArray(input.growth) ? input.growth : []).map((value) =>
+      typeof value === 'string' && /^-?\d{1,4}(?:[.,]\d{1,2})?$/.test(value) ? Number(value.replace(',', '.')) : NaN)
+    if (growth.length !== 3 || growth.some((value, index) => !Number.isFinite(value) || value < -100 || value > 1000 ||
+      index && value < growth[index - 1])) throw describe('Введите три значения роста по возрастанию, от −100 до 1000%.')
+    const salesAt = state.sales?.[shopKey(scope)]?.at
+    if (!row?.sales?.windows?.[30]?.delivered || row.sales.windows[30].uncertain || row.stale ||
+      !(Date.now() - Date.parse(salesAt) < 3 * 86400000)) {
+      throw describe('Для сценария нужны полная история доставленных товаров за 30 дней и актуальная себестоимость.')
+    }
+    const { estimateScenario } = require('./sales.cjs')
+    return row.economics.scenarios.map((tier) => ({
+      title: tier.title, results: growth.map((value) => estimateScenario(row.sales, row.stock, row.economics.base, tier.unit, value))
+    }))
   })
   handle('profile', async (input) => {
     const { state, scope, row, id } = await productContext(input)
@@ -286,6 +319,14 @@ function registerMarket(ozon) {
     await saveData(state)
     return state.matchRules
   })
+  async function checkPromo(scope, promoId, action) {
+    const promo = (await loadPromos(createMarketClient(scope.token), scope)).find(({ id }) => id === promoId)
+    if (!promo?.bestseller || !(Date.parse(promo.to) > Date.now()) ||
+      action === 'upsert' && !(Date.parse(promo.deadline) > Date.now())) {
+      throw describe('Маркет не подтвердил, что участие в этой акции «Бестселлеры» ещё можно изменить.')
+    }
+    return promo
+  }
   handle('dry-run', async (input, event) => {
     const scope = await scopeFor(input)
     const state = await store.data()
@@ -293,20 +334,64 @@ function registerMarket(ozon) {
     if (!before) throw describe('Сначала синхронизируйте товары акции.')
     const requested = Array.isArray(input.offerIds) ? input.offerIds.filter((id) => typeof id === 'string') : []
     if (!requested.length || requested.length > 10000) throw describe('Выберите товары для предварительной проверки.')
-    const promo = (await loadPromos(createMarketClient(scope.token), scope)).find(({ id }) => id === input.promo)
-    if (!promo?.bestseller || !(Date.parse(promo.deadline) > Date.now()) || !(Date.parse(promo.to) > Date.now())) {
-      throw describe('Маркет не подтвердил, что в эту акцию «Бестселлеры» ещё можно войти.')
-    }
+    const action = input.action === 'remove' ? 'remove' : 'upsert'
+    const promo = await checkPromo(scope, input.promo, action)
     const keep = new Set(requested)
     const fresh = await fetchSnapshot(scope, promo, event)
     const selected = buildRows(state, scope, { ...fresh, rows: fresh.rows.filter(({ offerId }) => keep.has(offerId)) })
     const { previewActions } = require('./dry-run.cjs')
-    const rows = previewActions(before.rows, selected, requested)
+    const rows = previewActions(before.rows, selected, requested, action)
+    const id = randomUUID()
     state.dryRuns ??= []
-    state.dryRuns.push({ account: scope.account, shop: scope.shop, promo: promo.id, at: now(), rows })
+    state.dryRuns.push({ id, account: scope.account, shop: scope.shop, promo: promo.id, at: now(), action, rows })
     state.dryRuns = state.dryRuns.slice(-30)
     await saveData(state)
-    return rows
+    return { id, action, rows }
+  })
+  handle('apply-participation', async (input, event) => {
+    const scope = await scopeFor(input)
+    const state = await store.data()
+    const preview = state.dryRuns?.find((item) => item.id === input.id && item.account === scope.account &&
+      item.shop === scope.shop && item.promo === input.promo)
+    if (!preview || preview.finished || !(Date.now() - Date.parse(preview.at) < 10 * 60000)) {
+      throw describe('Предварительная проверка устарела. Запустите Dry Run снова.')
+    }
+    const plan = preview.rows.filter(({ ready }) => ready)
+    if (!plan.length || plan.length > 100) throw describe('Подтвердите от 1 до 100 готовых позиций за одну операцию.')
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    if (!parent) throw describe('Не найдено окно подтверждения.')
+    const remove = preview.action === 'remove'
+    const confirmation = await dialog.showMessageBox(parent, {
+      type: 'question', buttons: ['Отмена', 'Подтвердить'], defaultId: 0, cancelId: 0,
+      title: 'Подтверждение участия в акции',
+      message: remove ? 'Исключить товары из акции Яндекс Маркета?' : 'Отправить изменения участия в Яндекс Маркет?',
+      detail: plan.length + ' позиций · ' + (remove ? 'Исключение из акции' : 'Текущая цена не снижается')
+    })
+    if (confirmation.response !== 1) return null
+    const promo = await checkPromo(scope, preview.promo, preview.action)
+    const fresh = await fetchSnapshot(scope, promo, event)
+    const ids = new Set(plan.map(({ offerId }) => offerId))
+    const rows = buildRows(state, scope, { ...fresh, rows: fresh.rows.filter(({ offerId }) => ids.has(offerId)) })
+    const { previewActions } = require('./dry-run.cjs')
+    const { applyParticipation, unchangedPlan } = require('./participation.cjs')
+    const current = previewActions(report(state, scope, promo.id)?.rows ?? [], rows, [...ids], preview.action)
+    if (!unchangedPlan(plan, current)) throw describe('Условия изменились после проверки. Заново синхронизируйте товары и запустите Dry Run.')
+    preview.finished = now()
+    state.actions ??= []
+    const audit = { id: preview.id, account: scope.account, shop: scope.shop, promo: promo.id,
+      action: preview.action, at: preview.finished, pending: true, offerIds: [...ids] }
+    state.actions.push(audit)
+    state.actions = state.actions.slice(-100)
+    await saveData(state)
+    const result = await applyParticipation(createMarketClient(scope.token), scope, promo.id, preview.action, plan)
+    Object.assign(audit, { pending: false, results: result, confirmedAt: now() })
+    await saveData(state)
+    return result
+  })
+  handle('participation-log', async (input) => {
+    const scope = await scopeFor(input)
+    const state = await store.data()
+    return (state.actions ?? []).filter(({ account, shop }) => account === scope.account && shop === scope.shop).reverse()
   })
   handle('reports', async (input) => {
     const scope = await scopeFor(input)

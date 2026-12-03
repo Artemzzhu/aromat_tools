@@ -172,7 +172,7 @@ function economics(row, profile, limits) {
   const base = financial ? profit(price) : null
   const scenarios = levels.map(([key, title]) => {
     const threshold = thresholds[key]
-    const promo = price > 0 && threshold > 0 ? Math.min(price, threshold) : null
+    const promo = price > 0 && threshold > 0 ? Math.min(price, threshold, row.maxPromoPrice || Infinity) : null
     const unit = promo && financial ? profit(promo) : null
     const requiredGrowth = unit > 0 && base > 0 ? (base / unit - 1) * 100 : null
     const margin = unit === null ? null : unit / promo * 100

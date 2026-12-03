@@ -21,7 +21,9 @@
     ['price', 'Цена', (row) => money(row.price)], ['cost', 'Себестоимость', (row) => money(row.cost)],
     ['source', 'Источник', (row) => row.costSource || '—'], ['ozon', 'Артикул Ozon', (row) => row.ozonOffer ?? '—'],
     ['match', 'Сопоставление', (row) => row.matchStatus], ['at', 'Обновление себестоимости', (row) => date(row.costAt)],
-    ['stock', 'Остаток', (row) => value(row.stock)], ['status', 'Участие', (row) => statuses[row.status] ?? '—'],
+    ['stock', 'Остаток', (row) => value(row.stock)],
+    ['sold', 'Продажи за 30 дней', (row) => row.sales?.windows[30]?.uncertain ? 'Данные неполные' : value(row.sales?.windows[30]?.delivered)],
+    ['cover', 'Запас, дней', (row) => value(row.sales?.stockDays)], ['status', 'Участие', (row) => statuses[row.status] ?? '—'],
     ['currentPromo', 'Акционная цена', (row) => money(row.promoPrice)],
     ...titles.map((title, index) => ['tier' + index, title, (row) => money(row.economics.scenarios[index].threshold)]),
     ['scenario', 'Сценарий', (row) => row.economics.best?.title ?? '—'],
@@ -44,6 +46,7 @@
   let currentItem
   let dryRows = []
   let dryPage = 0
+  let dryId = ''
 
   const scope = () => ({ account: get('account').value, shop: get('shop').value, promo: get('promo').value })
   const itemScope = () => ({ ...scope(), offerId: currentItem })
@@ -95,6 +98,16 @@
     get('sync').disabled ||= !selectedScope.promo
     get('export').disabled ||= !snapshot
     get('dry-run').disabled = busy || !selected.size
+    get('dry-remove').disabled = busy || !selected.size
+    get('reports').disabled = busy || !selectedScope.shop
+    get('report-start').disabled = busy
+    get('sales-open').disabled = busy || !selectedScope.shop
+    get('sales-start').disabled = busy
+    get('estimate').disabled = busy
+    get('log').disabled = busy || !selectedScope.shop
+    get('apply').disabled = busy || !dryId || !dryRows.some(({ ready }) => ready) || dryRows.filter(({ ready }) => ready).length > 100
+    get('match-rules').disabled = busy
+    get('save-rules').disabled = busy
     get('delete').disabled ||= !get('edit-account').value
   }
   async function request(method, data) {
@@ -197,16 +210,14 @@
     get('page').textContent = (page + 1) + ' из ' + pages + ' · Товаров ' + value(rows.length)
     get('selection').textContent = 'Выбрано ' + value(selected.size)
     get('dry-run').disabled = busy || !selected.size
-    get('reports').disabled = busy || !selectedScope.shop
-    get('report-start').disabled = busy
-    get('match-rules').disabled = busy
-    get('save-rules').disabled = busy
+    get('dry-remove').disabled = busy || !selected.size
   }
   function renderReport(data) {
     snapshot = data
     renderRows()
     if (!data) return
-    get('dates').textContent = 'Маркет · ' + date(data.syncedAt) + '   |   Ozon · ' + date(data.ozonAt)
+    get('dates').textContent = 'Маркет · ' + date(data.syncedAt) + '   |   Ozon · ' + date(data.ozonAt) +
+      '   |   Продажи · ' + date(data.salesAt)
     get('warning').textContent = data.warnings.join(' ')
     const rows = data.rows
     const cards = [['Доступно', rows.length], ['Участвуют', rows.filter(participant).length],
@@ -308,14 +319,23 @@
     get('fixed').value = row.financial?.fixed != null ? row.financial.fixed / 100 : ''
     get('exclude').checked = Boolean(row.financial?.excluded)
     renderMatches(row.candidates)
+    get('estimates').replaceChildren()
+    const windows = row.sales?.windows
+    get('sales-summary').textContent = windows ? [7, 14, 30, 60, 90].map((days) => days + ' дн. · ' +
+      (windows[days]?.uncertain ? 'неполные статусы' : windows[days] ? value(windows[days].delivered / days) + ' шт./день' : '—')).join(' | ')
+      : 'Загрузите историю по магазину.'
+
   }
   async function itemHistory(row) {
     const history = await request('details', itemScope())
-    const points = history.slice(-14).reverse().map((entry) => date(entry.at) + ' · Цена ' + money(entry.price) +
+    const points = history.observations.slice(-14).reverse().map((entry) => date(entry.at) + ' · Цена ' + money(entry.price) +
       ' · Остаток ' + value(entry.stock) + ' · ' + (statuses[entry.status] ?? '—'))
     const costs = [...row.costHistory].reverse().map((entry) => date(entry.detectedAt) + ' · Ozon ' +
       money(entry.before) + ' → ' + money(entry.after))
-    get('history').replaceChildren(...[...points, ...costs].map((point) => text('p', point)))
+    const orders = [...history.sales].reverse().map(([day, counts]) => day + ' · Заказано ' +
+      value(counts.ordered) + ' · Доставлено ' + value(counts.delivered) + ' · Отменено ' + value(counts.cancelled) +
+      ' · Возвращено ' + value(counts.returned) + (counts.uncertain ? ' · Неясный статус ' + value(counts.uncertain) : ''))
+    get('history').replaceChildren(...[...points, ...costs, ...orders].map((point) => text('p', point)))
   }
   function openItem(offerId) {
     if (busy) return
@@ -428,6 +448,30 @@
     scheduleReports()
     get('reports-message').textContent = 'Отчёт заказан.'
   }))
+  click('sales-open', () => {
+    get('sales-message').textContent = snapshot?.salesAt ? 'Последняя загрузка · ' + date(snapshot.salesAt) : ''
+    get('sales-dialog').showModal()
+  })
+  click('sales-start', () => operate('sales-message', 'Загружаем заказы…', async () => {
+    const result = await request('sales', { ...scope(), days: get('sales-days').value.trim() })
+    await loadReport()
+    get('sales-dialog').close()
+    get('status').textContent = 'История продаж обновлена · ' + date(result.at)
+  }))
+  click('estimate', () => operate('item-message', '', async () => {
+    const results = await request('forecast', { ...itemScope(), growth: ['low', 'mid', 'high']
+      .map((key) => get('growth-' + key).value.trim()) })
+    const body = get('estimates')
+    body.replaceChildren()
+    for (const tier of results) {
+      const row = body.insertRow()
+      const required = tier.results[0]?.required
+      const cells = [tier.title, value(required), ...tier.results.map((result) => result
+        ? value(result.quantity) + ' шт. · ' + money(result.incremental) : '—')]
+      for (const cell of cells) row.insertCell().textContent = cell
+    }
+    get('item-message').textContent = 'В сценариях показано изменение прибыли за 30 дней относительно обычной цены.'
+  }))
   click('match-rules', () => {
     get('rules-dialog').showModal()
     operate('rules-message', '', async () => {
@@ -455,13 +499,54 @@
     get('dry-prev').disabled = dryPage === 0
     get('dry-next').disabled = dryPage + 1 >= count
   }
-  click('dry-run', mainAction('Проверяем актуальные пороги и цены…', async () => {
-    dryRows = await request('dryRun', { ...scope(), offerIds: [...selected] })
+  const dryRun = (action) => mainAction('Проверяем актуальные пороги и цены…', async () => {
+    const run = await request('dryRun', { ...scope(), offerIds: [...selected], action })
+    dryId = run.id
+    dryRows = run.rows
+    const ready = dryRows.filter((item) => item.ready).length
+    get('dry-message').textContent = ready > 100 ? 'Выберите не более 100 готовых позиций за операцию.'
+      : 'Готово к подтверждению · ' + value(ready)
     dryPage = 0
     renderDryRun()
     get('status').textContent = 'Предварительная проверка завершена.'
     get('dry-dialog').showModal()
+  })
+  click('dry-run', dryRun('upsert'))
+  click('dry-remove', dryRun('remove'))
+  const actionResult = (item) => [item.status, item.rejected, ...(item.warnings ?? [])].filter(Boolean).join(' · ')
+  click('apply', () => operate('dry-message', 'Проверяем условия перед изменением…', async () => {
+    const result = await request('applyParticipation', { ...scope(), id: dryId })
+    if (!result) {
+      get('dry-message').textContent = 'Действие отменено.'
+      return
+    }
+    dryId = ''
+    dryRows = result.map((item) => ({ ...item, reason: actionResult(item) }))
+    dryPage = 0
+    renderDryRun()
+    get('dry-message').textContent = 'Маркет подтвердил · ' + value(result.filter((item) => item.status === 'Подтверждено Маркетом').length) +
+      ' из ' + value(result.length)
+    try {
+      renderReport(await request('sync', scope()))
+      get('status').textContent = 'Таблица обновлена после операции.'
+    } catch {
+      get('status').textContent = 'Результаты операции есть в журнале. Таблицу пока не удалось обновить.'
+    }
   }))
+  click('log', () => {
+    get('log-dialog').showModal()
+    operate('log-message', 'Читаем журнал…', async () => {
+      const records = await request('participationLog', scope())
+      get('log-list').replaceChildren(...records.map((record) => {
+        const entry = document.createElement('details')
+        entry.append(text('summary', date(record.at) + ' · ' + (record.action === 'remove' ? 'Исключение' : 'Участие') + ' · ' + record.promo))
+        if (record.pending) entry.append(text('p', 'После запроса результат не был сохранён. Проверьте текущее участие в акции.'))
+        for (const item of record.results ?? []) entry.append(text('p', item.offerId + ' · ' + actionResult(item)))
+        return entry
+      }))
+      get('log-message').textContent = records.length ? '' : 'Операций пока нет.'
+    })
+  })
   click('dry-prev', () => { dryPage--; renderDryRun() })
   click('dry-next', () => { dryPage++; renderDryRun() })
   click('settings', () => {
