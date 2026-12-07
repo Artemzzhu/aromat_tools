@@ -79,3 +79,56 @@ test('buyer search distinguishes an empty result from a failed request', async (
   assert.deepEqual(empty.postings, [])
   await assert.rejects(searchBuyer({ request: async () => { throw new Error('offline') } }, '0101034064', { now }), /offline/)
 })
+
+test('repeat buyers count unique orders across pages and report only full cancellations', async () => {
+  const { listRepeatBuyers } = require('../ozon/buyer.cjs')
+  const row = (number, status, cluster) => ({
+    ...posting(number, { status }), financial_data: { cluster_from: cluster, cluster_to: 'Получение' }
+  })
+  const requests = []
+  const result = await listRepeatBuyers({
+    request: async (method, input) => {
+      assert.equal(method, 'fbsPostings')
+      requests.push(input)
+      if (!input.cursor) return {
+        has_next: true, cursor: 'next', postings: [
+          row('0101034064-0544-1', 'cancelled', 'Москва'),
+          row('0101034064-0544-2', 'delivered', 'Урал'),
+          row('0101034064-0545-1', 'cancelled', 'Москва'),
+          row('0101034064-0546-1', 'delivering', 'Урал'),
+          row('0101034064-0550-1', 'cancelled_from_split_pending', 'Пропустить'),
+          row('0101034065-0001-1', 'delivered', ''),
+          row('0101034065-0002-1', 'delivered', '')
+        ]
+      }
+      return {
+        has_next: false, postings: [
+          row('0101034064-0545-1', 'cancelled', 'Москва'),
+          ...[1, 2, 3, 4].map((n) => row('001-000' + n + '-1', 'delivered', ''))
+        ]
+      }
+    }
+  }, { now })
+  assert.equal(result.complete, true)
+  assert.deepEqual(result.rows, [
+    { prefix: '001', orders: 4, cancelled: 0, clusters: [] },
+    { prefix: '0101034064', orders: 3, cancelled: 1, clusters: ['Москва', 'Урал'] }
+  ])
+  assert.deepEqual(requests[0].filter, { since: '2025-12-07T08:30:00.000Z', to: '2026-12-07T08:30:00.000Z', integration_type_flow: ['ozon'] })
+  assert.deepEqual(requests[0].with, { financial_data: true })
+})
+
+test('repeat-buyer report preserves a partial result and splits a year containing February 29', async () => {
+  const { listRepeatBuyers } = require('../ozon/buyer.cjs')
+  const ranges = []
+  const result = await listRepeatBuyers({ request: async (_method, input) => {
+    ranges.push(input.filter)
+    if (ranges.length > 1) throw new Error('test failure')
+    return { has_next: false, postings: [1, 2, 3].map((n) => posting('001-000' + n + '-1')) }
+  } }, { now: Date.parse('2024-12-07T08:30Z') })
+  assert.equal(ranges.length, 2)
+  assert.equal(ranges[0].to, ranges[1].since)
+  assert.equal(result.rows[0].orders, 3)
+  assert.equal(result.complete, false)
+  assert.equal(result.interrupted, true)
+})

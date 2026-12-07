@@ -586,29 +586,59 @@
         <div>
           <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
           <h1 tabindex="-1">Проверка покупателя</h1>
-          <p>Заказы Ozon FBS за последние три месяца по первой части номера отправления.</p>
         </div>
       </header>
-      <div class="ozon-panel">
-        <form id="buyer-form" class="ozon-controls">
-          <label>Номер отправления <input id="buyer-number" type="text" autocomplete="off" spellcheck="false"
-            maxlength="66" placeholder="0101034064-0544-1" aria-describedby="buyer-hint" required></label>
-          <button type="submit" class="print-action" id="buyer-submit">Найти заказы</button>
-        </form>
-        <p id="buyer-hint">Можно вставить полный номер или цифры до первого тире, например 0101034064.</p>
-        <div class="ozon-progress" id="buyer-progress" hidden>
-          <progress aria-label="Поиск заказов"></progress><span id="buyer-progress-message" role="status"></span>
-        </div>
-        <p id="buyer-status" role="status"></p>
-        <p id="buyer-warning" class="ozon-warning" role="status" hidden></p>
+      <div class="ozon-controls buyer-tabs" role="group" aria-label="Режим проверки покупателя">
+        <button type="button" class="print-action" id="buyer-tab-search" aria-pressed="true" aria-controls="buyer-search-view">Поиск заказов</button>
+        <button type="button" class="secondary-action" id="buyer-tab-annual" aria-pressed="false" aria-controls="buyer-annual-view">Покупатели</button>
       </div>
-      <div class="ozon-panel buyer-results" id="buyer-results" hidden>
-        <p id="buyer-period"></p>
-        <div class="ozon-table-scroll" tabindex="0" aria-label="Заказы с совпавшим префиксом">
-          <table class="ozon-table">
-            <thead><tr><th scope="col">Дата</th><th scope="col">Номер заказа</th><th scope="col">Статус</th><th scope="col">Товар</th><th scope="col">Фото</th></tr></thead>
-            <tbody id="buyer-rows"></tbody>
-          </table>
+      <div id="buyer-search-view">
+        <div class="ozon-panel">
+          <form id="buyer-form" class="ozon-controls">
+            <label>Номер отправления <input id="buyer-number" type="text" autocomplete="off" spellcheck="false"
+              maxlength="66" placeholder="0101034064-0544-1" aria-describedby="buyer-hint" required></label>
+            <button type="submit" class="print-action" id="buyer-submit">Найти заказы</button>
+          </form>
+          <p id="buyer-hint">Поиск за три месяца. Вставьте полный номер или цифры до первого тире, например 0101034064.</p>
+          <div class="ozon-progress" id="buyer-progress" hidden>
+            <progress aria-label="Поиск заказов"></progress><span id="buyer-progress-message" role="status"></span>
+          </div>
+          <p id="buyer-status" role="status"></p>
+          <p id="buyer-warning" class="ozon-warning" role="status" hidden></p>
+        </div>
+        <div class="ozon-panel buyer-results" id="buyer-results" hidden>
+          <p id="buyer-period"></p>
+          <div class="ozon-table-scroll" tabindex="0" aria-label="Заказы с совпавшим префиксом">
+            <table class="ozon-table">
+              <thead><tr><th scope="col">Дата</th><th scope="col">Номер заказа</th><th scope="col">Статус</th><th scope="col">Товар</th><th scope="col">Фото</th></tr></thead>
+              <tbody id="buyer-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div id="buyer-annual-view" hidden>
+        <div class="ozon-panel">
+          <div class="ozon-controls">
+            <button type="button" class="print-action" id="buyer-load-annual">Загрузить покупателей</button>
+          </div>
+          <p>Покупатели с 3 и более заказами Ozon FBS за последние 12 месяцев.</p>
+          <p id="buyer-annual-status" role="status"></p>
+          <p id="buyer-annual-warning" class="ozon-warning" role="status" hidden></p>
+        </div>
+        <div class="ozon-panel buyer-results" id="buyer-annual-results" hidden>
+          <p id="buyer-annual-period"></p>
+          <p>В процент отмен входят полностью отменённые заказы.</p>
+          <div class="ozon-table-scroll" tabindex="0" aria-label="Сводка по покупателям">
+            <table class="ozon-table">
+              <thead><tr><th scope="col">Номер покупателя</th><th scope="col">Заказов</th><th scope="col">Отмены, %</th><th scope="col">Кластер отправки</th></tr></thead>
+              <tbody id="buyer-annual-rows"></tbody>
+            </table>
+          </div>
+          <div class="ozon-controls buyer-pages" id="buyer-annual-pages" hidden>
+            <button type="button" class="secondary-action" id="buyer-annual-prev">Назад</button>
+            <span id="buyer-annual-page"></span>
+            <button type="button" class="secondary-action" id="buyer-annual-next">Далее</button>
+          </div>
         </div>
       </div>
     </section>

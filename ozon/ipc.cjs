@@ -109,16 +109,13 @@ function registerOzon() {
 
   const displayError = (message) => Object.assign(new Error(message), { expose: true })
 
-  let buyerSearchRunning = false
-  handle('buyer-search', async (event, value) => {
-    const { buyerPrefix, searchBuyer } = require('./buyer.cjs')
-    const prefix = buyerPrefix(value)
-    if (!prefix) throw displayError('Введите номер отправления или цифры до первого тире.')
-    if (buyerSearchRunning) throw displayError('Поиск заказов уже идёт.')
-    buyerSearchRunning = true
+  let buyerRequestRunning = false
+  async function loadBuyerData(event, load) {
+    if (buyerRequestRunning) throw displayError('Дождитесь загрузки отправлений FBS.')
+    buyerRequestRunning = true
     try {
       const credentials = await requireCredentials().catch((error) => { throw displayError(error.message) })
-      return await searchBuyer(getClient(credentials), prefix, {
+      return await load(getClient(credentials), {
         progress: (message) => {
           if (!event.sender.isDestroyed()) event.sender.send('ozon:buyer-progress', message)
         }
@@ -126,11 +123,22 @@ function registerOzon() {
         if (error.status === 401 || error.status === 403 || error.message.startsWith('Ozon отказал в доступе.')) {
           throw displayError('Ozon отказал в доступе. Проверьте права ключа на чтение отправлений FBS.')
         }
-        throw displayError('Не удалось загрузить отправления FBS. Повторите поиск.')
+        throw displayError('Не удалось загрузить отправления FBS. Повторите попытку.')
       })
     } finally {
-      buyerSearchRunning = false
+      buyerRequestRunning = false
     }
+  }
+
+  handle('buyer-search', (event, value) => {
+    const { buyerPrefix, searchBuyer } = require('./buyer.cjs')
+    const prefix = buyerPrefix(value)
+    if (!prefix) throw displayError('Введите номер отправления или цифры до первого тире.')
+    return loadBuyerData(event, (client, options) => searchBuyer(client, prefix, options))
+  })
+  handle('buyer-list', (event) => {
+    const { listRepeatBuyers } = require('./buyer.cjs')
+    return loadBuyerData(event, listRepeatBuyers)
   })
 
   handle('settings', async () => {

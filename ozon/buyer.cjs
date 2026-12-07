@@ -6,17 +6,19 @@ function buyerPrefix(value) {
   return match ? match[1] : ''
 }
 
-function threeMonths(now) {
+function periodForMonths(now, months) {
   const end = new Date(now)
   const start = new Date(now)
   const originalDay = start.getUTCDate()
   start.setUTCDate(1)
-  start.setUTCMonth(start.getUTCMonth() - 3)
+  start.setUTCMonth(start.getUTCMonth() - months)
   const lastDay = new Date(start)
   lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0)
   start.setUTCDate(Math.min(originalDay, lastDay.getUTCDate()))
   return { since: start.toISOString(), to: end.toISOString() }
 }
+
+const threeMonths = (now) => periodForMonths(now, 3)
 
 const states = {
   awaiting_registration: 'Ожидает регистрации',
@@ -103,51 +105,108 @@ async function attachImages(client, postings, progress) {
   return failed
 }
 
-async function searchBuyer(client, prefix, { now = Date.now(), progress = () => {} } = {}) {
-  const period = threeMonths(now)
-  const matches = new Map()
+async function scanPostings(client, period, onPage, withFinancial = false) {
   const seen = new Set()
   let cursor = ''
   let pages = 0
-  let scanned = 0
-  let complete = true
-  let interrupted = false
   for (;;) {
     let result
     try {
       result = await client.request('fbsPostings', {
         cursor, limit: pageSize, sort_dir: 'DESC',
-        filter: { ...period, integration_type_flow: ['ozon'] }
+        filter: { ...period, integration_type_flow: ['ozon'] },
+        ...(withFinancial ? { with: { financial_data: true } } : {})
       })
       if (!Array.isArray(result?.postings) || typeof result.has_next !== 'boolean') {
         throw new Error('Некорректная страница списка FBS.')
       }
     } catch (error) {
       if (!pages) throw error
-      complete = false
-      interrupted = true
-      break
+      return { complete: false, interrupted: true }
     }
     pages++
-    scanned += result.postings.length
-    for (const posting of result.postings) {
+    onPage(result.postings)
+    if (!result.has_next) return { complete: true, interrupted: false }
+    cursor = result.cursor
+    if (typeof cursor !== 'string' || !cursor || seen.has(cursor) || pages >= maximumPages) {
+      return { complete: false, interrupted: false }
+    }
+    seen.add(cursor)
+  }
+}
+
+async function searchBuyer(client, prefix, { now = Date.now(), progress = () => {} } = {}) {
+  const period = threeMonths(now)
+  const matches = new Map()
+  let scanned = 0
+  const { complete, interrupted } = await scanPostings(client, period, (page) => {
+    scanned += page.length
+    for (const posting of page) {
       const postingNumber = posting?.posting_number
       if (typeof postingNumber !== 'string' || postingNumber.split('-', 1)[0] !== prefix || matches.has(postingNumber)) continue
       matches.set(postingNumber, postingDetails(posting))
     }
     progress({ stage: 'postings', scanned, matched: matches.size })
-    if (!result.has_next) break
-    cursor = result.cursor
-    if (typeof cursor !== 'string' || !cursor || seen.has(cursor) || pages >= maximumPages) {
-      complete = false
-      break
-    }
-    seen.add(cursor)
-  }
+  })
   const postings = [...matches.values()].sort((a, b) => b.date.localeCompare(a.date) ||
     a.postingNumber.localeCompare(b.postingNumber, 'ru', { numeric: true }))
   const imageWarning = await attachImages(client, postings, progress)
   return { prefix, period, postings, complete, interrupted, imageWarning }
 }
 
-module.exports = { buyerPrefix, threeMonths, searchBuyer }
+async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} } = {}) {
+  const period = periodForMonths(now, 12)
+  // Keep each request within 365 days when the calendar year includes February 29.
+  const day = 86400000
+  const start = Date.parse(period.since)
+  const end = Date.parse(period.to)
+  const midpoint = new Date(start + 180 * day).toISOString()
+  const ranges = end - start > 365 * day
+    ? [{ since: period.since, to: midpoint }, { since: midpoint, to: period.to }]
+    : [period]
+  const buyers = new Map()
+  const postingNumbers = new Set()
+  let scanned = 0
+  let complete = true
+  let interrupted = false
+  for (const range of ranges) {
+    try {
+      const result = await scanPostings(client, range, (page) => {
+        scanned += page.length
+        for (const posting of page) {
+          const number = typeof posting?.posting_number === 'string' && /^(\d+)-(\d+)-\d+$/.exec(posting.posting_number)
+          if (!number || posting.status === 'cancelled_from_split_pending' || postingNumbers.has(posting.posting_number)) continue
+          postingNumbers.add(posting.posting_number)
+          const prefix = number[1]
+          const orderNumber = typeof posting.order_number === 'string' && posting.order_number.trim()
+          const orderKey = orderNumber || prefix + '-' + number[2]
+          const buyer = buyers.get(prefix) ?? { orders: new Map(), clusters: new Set() }
+          // Any live or received part means the order was only partially cancelled.
+          buyer.orders.set(orderKey, (buyer.orders.get(orderKey) ?? true) && posting.status === 'cancelled')
+          const cluster = posting.financial_data?.cluster_from
+          const name = typeof cluster === 'string' ? cluster.trim() : ''
+          if (name) buyer.clusters.add(name)
+          buyers.set(prefix, buyer)
+        }
+        progress({ stage: 'annual', scanned })
+      }, true)
+      complete &&= result.complete
+      interrupted ||= result.interrupted
+    } catch (error) {
+      if (!scanned) throw error
+      complete = false
+      interrupted = true
+    }
+  }
+  const rows = []
+  for (const [prefix, buyer] of buyers) {
+    const orders = buyer.orders.size
+    if (orders <= 2) continue
+    const cancelled = [...buyer.orders.values()].filter(Boolean).length
+    rows.push({ prefix, orders, cancelled, clusters: [...buyer.clusters].sort((a, b) => a.localeCompare(b, 'ru')) })
+  }
+  rows.sort((a, b) => b.orders - a.orders || a.prefix.localeCompare(b.prefix))
+  return { period, rows, complete, interrupted }
+}
+
+module.exports = { buyerPrefix, threeMonths, searchBuyer, listRepeatBuyers }

@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('marketApi', {
 
 contextBridge.exposeInMainWorld('ozonBuyer', {
   search: (number) => ipcRenderer.invoke('ozon:buyer-search', number),
+  list: () => ipcRenderer.invoke('ozon:buyer-list'),
   onProgress: (callback) => {
     ipcRenderer.on('ozon:buyer-progress', (_event, message) => callback(message))
   }

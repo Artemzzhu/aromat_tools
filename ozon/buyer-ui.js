@@ -62,6 +62,10 @@
   }
 
   api.onProgress((progress) => {
+    if (progress.stage === 'annual') {
+      get('annual-status').textContent = 'Проверено отправлений ' + formatCount.format(progress.scanned)
+      return
+    }
     get('progress-message').textContent = progress.stage === 'images' ? 'Загружаем фотографии товаров…'
       : 'Проверено отправлений ' + formatCount.format(progress.scanned) + ' · Совпадений ' + formatCount.format(progress.matched)
   })
@@ -95,6 +99,72 @@
       get('progress').hidden = true
       get('submit').disabled = false
       input.disabled = false
+    }
+  })
+  for (const tab of ['search', 'annual']) {
+    get('tab-' + tab).addEventListener('click', () => {
+      for (const name of ['search', 'annual']) {
+        const selected = name === tab
+        get(name + '-view').hidden = !selected
+        get('tab-' + name).setAttribute('aria-pressed', String(selected))
+        get('tab-' + name).className = selected ? 'print-action' : 'secondary-action'
+      }
+    })
+  }
+
+  const pageSize = 100
+  const formatPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
+  let annualRows = []
+  let currentPage = 0
+
+  function renderAnnualPage() {
+    const pages = Math.ceil(annualRows.length / pageSize)
+    const fragment = document.createDocumentFragment()
+    for (const buyer of annualRows.slice(currentPage * pageSize, (currentPage + 1) * pageSize)) {
+      const row = document.createElement('tr')
+      row.insertCell().textContent = buyer.prefix
+      row.insertCell().textContent = formatCount.format(buyer.orders)
+      const cancellations = row.insertCell()
+      cancellations.textContent = formatPercent.format(buyer.cancelled / buyer.orders)
+      cancellations.title = 'Полностью отменено: ' + formatCount.format(buyer.cancelled)
+      row.insertCell().textContent = buyer.clusters.join(', ') || '—'
+      fragment.append(row)
+    }
+    get('annual-rows').replaceChildren(fragment)
+    get('annual-pages').hidden = pages <= 1
+    get('annual-page').textContent = (currentPage + 1) + ' из ' + pages
+    get('annual-prev').disabled = currentPage === 0
+    get('annual-next').disabled = currentPage + 1 >= pages
+  }
+  get('annual-prev').addEventListener('click', () => { currentPage--; renderAnnualPage() })
+  get('annual-next').addEventListener('click', () => { currentPage++; renderAnnualPage() })
+  const loadAnnual = get('load-annual')
+  loadAnnual.addEventListener('click', async () => {
+    if (loadAnnual.disabled) return
+    loadAnnual.disabled = true
+    get('annual-results').hidden = true
+    get('annual-warning').hidden = true
+    get('annual-status').textContent = 'Загружаем отправления FBS за 12 месяцев…'
+    try {
+      const result = await api.list()
+      if (!result.ok) {
+        get('annual-status').textContent = result.message
+        return
+      }
+      const { period, rows, complete } = result.data
+      annualRows = rows
+      currentPage = 0
+      get('annual-status').textContent = rows.length ? 'Покупателей ' + formatCount.format(rows.length)
+        : complete ? 'Покупателей с тремя и более заказами не найдено.' : 'Среди загруженных отправлений совпадений пока нет.'
+      get('annual-warning').textContent = 'Ozon вернул часть отправлений. Количество заказов и процент отмен могут измениться после полной загрузки.'
+      get('annual-warning').hidden = complete
+      get('annual-period').textContent = 'Период с ' + date(period.since) + ' по ' + date(period.to)
+      renderAnnualPage()
+      get('annual-results').hidden = !rows.length
+    } catch {
+      get('annual-status').textContent = 'Не удалось загрузить список покупателей. Повторите попытку.'
+    } finally {
+      loadAnnual.disabled = false
     }
   })
 })()
