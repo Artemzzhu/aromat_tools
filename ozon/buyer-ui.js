@@ -14,7 +14,7 @@
     const count = report.postings.length
     get('status').textContent = count
       ? 'Номера с префиксом ' + report.prefix + ' · Заказов ' + formatCount.format(orders) + ' · Отправлений ' + formatCount.format(count)
-      : report.complete ? 'За три месяца заказов с таким префиксом не найдено.' : 'Среди загруженных отправлений совпадений пока нет.'
+      : report.complete ? 'За последние 12 месяцев заказов с таким префиксом не найдено.' : 'Среди загруженных отправлений совпадений пока нет.'
     const warnings = []
     if (!report.complete) warnings.push(report.interrupted ? 'Ozon прервал загрузку. Показаны совпадения из уже загруженных страниц.'
       : 'Ozon не вернул все страницы. Результат поиска неполный.')

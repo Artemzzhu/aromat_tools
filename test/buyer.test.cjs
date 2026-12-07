@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { buyerPrefix, threeMonths, searchBuyer } = require('../ozon/buyer.cjs')
+const { buyerPrefix, searchBuyer } = require('../ozon/buyer.cjs')
 const { createOzonClient } = require('../ozon/api.cjs')
 
 const now = Date.parse('2026-12-07T08:30:00Z')
@@ -21,9 +21,11 @@ test('buyer accepts a posting or a bare prefix and retains leading zeros', () =>
   for (const value of ['0101034064-', '0101034064-no-1', 'a', 101034064]) assert.equal(buyerPrefix(value), '')
 })
 
-test('three calendar months clamps to the last day of the target month', () => {
-  assert.deepEqual(threeMonths(now), { since: '2026-09-07T08:30:00.000Z', to: '2026-12-07T08:30:00.000Z' })
-  assert.equal(threeMonths(Date.parse('2026-05-31T12:01Z')).since, '2026-02-28T12:01:00.000Z')
+test('buyer search clamps a February 29 anniversary to the last day of the previous February', async () => {
+  const result = await searchBuyer({ request: async () => ({ postings: [], has_next: false }) }, '001', {
+    now: Date.parse('2024-02-29T12:01Z')
+  })
+  assert.equal(result.period.since, '2023-02-28T12:01:00.000Z')
 })
 
 test('FBS buyer history scans all pages, compares the whole prefix, and joins product photos by SKU', async () => {
@@ -40,7 +42,7 @@ test('FBS buyer history scans all pages, compares the whole prefix, and joins pr
         has_next: false,
         postings: [
           received,
-          posting('0101034064-0545-1', { status: 'cancelled', day: 3 }),
+          { ...posting('0101034064-0545-1', { status: 'cancelled' }), in_process_at: '2026-03-07T08:30:00.000Z' },
           posting('0101034064-0544-2', { status: 'delivering', substatus: 'posting_on_way_to_pickup_point', day: 6 }),
           posting('01010340640-0000-1'),
           posting('101034064-0544-1')
@@ -51,10 +53,11 @@ test('FBS buyer history scans all pages, compares the whole prefix, and joins pr
   })
   const results = await searchBuyer(client, '0101034064', { now, progress: (msg) => progress.push(msg) })
   assert.deepEqual(calls.map(([path]) => path), ['/v4/posting/fbs/list', '/v4/posting/fbs/list', '/v3/product/info/list'])
-  assert.deepEqual(calls[0][1].filter, { ...threeMonths(now), integration_type_flow: ['ozon'] })
+  assert.deepEqual(calls[0][1].filter, { since: '2025-12-07T08:30:00.000Z', to: '2026-12-07T08:30:00.000Z', integration_type_flow: ['ozon'] })
   assert.equal(calls[1][1].cursor, 'next')
   assert.deepEqual(calls[2][1], { sku: [sku] })
   assert.deepEqual(results.postings.map((item) => item.status), ['В пути в пункт выдачи', 'Получено', 'Отменено'])
+  assert.equal(results.postings[2].date, '2026-03-07T08:30:00.000Z')
   assert.equal(results.postings[0].orderNumber, '0101034064-0544')
   assert.equal(results.postings[1].products[0].image, 'https://ir.ozone.ru/s3/product.png')
   assert.equal(progress[1].matched, 3)

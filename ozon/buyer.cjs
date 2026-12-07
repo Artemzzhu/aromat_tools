@@ -6,19 +6,17 @@ function buyerPrefix(value) {
   return match ? match[1] : ''
 }
 
-function periodForMonths(now, months) {
+function annualPeriod(now) {
   const end = new Date(now)
   const start = new Date(now)
   const originalDay = start.getUTCDate()
   start.setUTCDate(1)
-  start.setUTCMonth(start.getUTCMonth() - months)
+  start.setUTCMonth(start.getUTCMonth() - 12)
   const lastDay = new Date(start)
   lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0)
   start.setUTCDate(Math.min(originalDay, lastDay.getUTCDate()))
   return { since: start.toISOString(), to: end.toISOString() }
 }
-
-const threeMonths = (now) => periodForMonths(now, 3)
 
 const states = {
   awaiting_registration: 'Ожидает регистрации',
@@ -135,12 +133,41 @@ async function scanPostings(client, period, onPage, withFinancial = false) {
   }
 }
 
-async function searchBuyer(client, prefix, { now = Date.now(), progress = () => {} } = {}) {
-  const period = threeMonths(now)
-  const matches = new Map()
+async function scanAnnualPostings(client, now, onPage, withFinancial = false) {
+  const period = annualPeriod(now)
+  // Keep each request within 365 days when the calendar year includes February 29.
+  const day = 86400000
+  const start = Date.parse(period.since)
+  const end = Date.parse(period.to)
+  const midpoint = new Date(start + 180 * day).toISOString()
+  const ranges = end - start > 365 * day
+    ? [{ since: period.since, to: midpoint }, { since: midpoint, to: period.to }]
+    : [period]
   let scanned = 0
-  const { complete, interrupted } = await scanPostings(client, period, (page) => {
-    scanned += page.length
+  let receivedPage = false
+  let complete = true
+  let interrupted = false
+  for (const range of ranges) {
+    try {
+      const result = await scanPostings(client, range, (page) => {
+        receivedPage = true
+        scanned += page.length
+        onPage(page, scanned)
+      }, withFinancial)
+      complete &&= result.complete
+      interrupted ||= result.interrupted
+    } catch (error) {
+      if (!receivedPage) throw error
+      complete = false
+      interrupted = true
+    }
+  }
+  return { period, complete, interrupted }
+}
+
+async function searchBuyer(client, prefix, { now = Date.now(), progress = () => {} } = {}) {
+  const matches = new Map()
+  const { period, complete, interrupted } = await scanAnnualPostings(client, now, (page, scanned) => {
     for (const posting of page) {
       const postingNumber = posting?.posting_number
       if (typeof postingNumber !== 'string' || postingNumber.split('-', 1)[0] !== prefix || matches.has(postingNumber)) continue
@@ -155,49 +182,26 @@ async function searchBuyer(client, prefix, { now = Date.now(), progress = () => 
 }
 
 async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} } = {}) {
-  const period = periodForMonths(now, 12)
-  // Keep each request within 365 days when the calendar year includes February 29.
-  const day = 86400000
-  const start = Date.parse(period.since)
-  const end = Date.parse(period.to)
-  const midpoint = new Date(start + 180 * day).toISOString()
-  const ranges = end - start > 365 * day
-    ? [{ since: period.since, to: midpoint }, { since: midpoint, to: period.to }]
-    : [period]
   const buyers = new Map()
   const postingNumbers = new Set()
-  let scanned = 0
-  let complete = true
-  let interrupted = false
-  for (const range of ranges) {
-    try {
-      const result = await scanPostings(client, range, (page) => {
-        scanned += page.length
-        for (const posting of page) {
-          const number = typeof posting?.posting_number === 'string' && /^(\d+)-(\d+)-\d+$/.exec(posting.posting_number)
-          if (!number || posting.status === 'cancelled_from_split_pending' || postingNumbers.has(posting.posting_number)) continue
-          postingNumbers.add(posting.posting_number)
-          const prefix = number[1]
-          const orderNumber = typeof posting.order_number === 'string' && posting.order_number.trim()
-          const orderKey = orderNumber || prefix + '-' + number[2]
-          const buyer = buyers.get(prefix) ?? { orders: new Map(), clusters: new Set() }
-          // Any live or received part means the order was only partially cancelled.
-          buyer.orders.set(orderKey, (buyer.orders.get(orderKey) ?? true) && posting.status === 'cancelled')
-          const cluster = posting.financial_data?.cluster_from
-          const name = typeof cluster === 'string' ? cluster.trim() : ''
-          if (name) buyer.clusters.add(name)
-          buyers.set(prefix, buyer)
-        }
-        progress({ stage: 'annual', scanned })
-      }, true)
-      complete &&= result.complete
-      interrupted ||= result.interrupted
-    } catch (error) {
-      if (!scanned) throw error
-      complete = false
-      interrupted = true
+  const { period, complete, interrupted } = await scanAnnualPostings(client, now, (page, scanned) => {
+    for (const posting of page) {
+      const number = typeof posting?.posting_number === 'string' && /^(\d+)-(\d+)-\d+$/.exec(posting.posting_number)
+      if (!number || posting.status === 'cancelled_from_split_pending' || postingNumbers.has(posting.posting_number)) continue
+      postingNumbers.add(posting.posting_number)
+      const prefix = number[1]
+      const orderNumber = typeof posting.order_number === 'string' && posting.order_number.trim()
+      const orderKey = orderNumber || prefix + '-' + number[2]
+      const buyer = buyers.get(prefix) ?? { orders: new Map(), clusters: new Set() }
+      // Any live or received part means the order was only partially cancelled.
+      buyer.orders.set(orderKey, (buyer.orders.get(orderKey) ?? true) && posting.status === 'cancelled')
+      const cluster = posting.financial_data?.cluster_from
+      const name = typeof cluster === 'string' ? cluster.trim() : ''
+      if (name) buyer.clusters.add(name)
+      buyers.set(prefix, buyer)
     }
-  }
+    progress({ stage: 'annual', scanned })
+  }, true)
   const rows = []
   for (const [prefix, buyer] of buyers) {
     const orders = buyer.orders.size
@@ -209,4 +213,4 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
   return { period, rows, complete, interrupted }
 }
 
-module.exports = { buyerPrefix, threeMonths, searchBuyer, listRepeatBuyers }
+module.exports = { buyerPrefix, searchBuyer, listRepeatBuyers }
