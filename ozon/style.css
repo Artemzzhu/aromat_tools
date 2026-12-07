@@ -74,3 +74,10 @@
 @media (max-width: 1050px) {
   .ozon-statistics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+#ozon-buyer #buyer-form label { width: min(100%, 300px); }
+#ozon-buyer .buyer-results { margin-top: 16px; }
+#ozon-buyer td { vertical-align: middle; }
+#ozon-buyer td:nth-child(2) { white-space: nowrap; }
+#ozon-buyer td small { display: block; color: var(--muted); margin-top: 3px; }
+#ozon-buyer .buyer-image { width: 52px; height: 52px; object-fit: contain; border-radius: 6px; background: #fff; }

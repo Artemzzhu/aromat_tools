@@ -15,6 +15,7 @@
   <script defer src="marking-scan.js"></script>
   <script defer src="scan.js"></script>
   <script defer src="ozon/ui.js"></script>
+  <script defer src="ozon/buyer-ui.js"></script>
   <script defer src="gtd/ui.js"></script>
   <script defer src="market/ui.js"></script>
 </head>
@@ -37,6 +38,7 @@
       <button type="button" data-screen="print"><svg aria-hidden="true"><use href="#printer"></use></svg>Печать этикеток</button>
       <button type="button" data-screen="scan"><svg aria-hidden="true"><use href="#scan-icon"></use></svg>Дублер Честного знака</button>
       <button type="button" data-screen="ozon-fbo"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Поставки Ozon FBO</button>
+      <button type="button" data-screen="ozon-buyer"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Проверка покупателя</button>
       <button type="button" data-screen="gtd"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Заполнение ГТД</button>
       <button type="button" data-screen="market"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Анализ акций Маркета</button>
     </nav>
@@ -71,6 +73,12 @@
             <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
             <span class="card-title">Поставки Ozon FBO</span>
             <span class="card-description">Заявленные количества по поставкам и выгрузка для 1С</span>
+            <span class="card-link">Открыть <svg aria-hidden="true"><use href="#arrow"></use></svg></span>
+          </button>
+          <button type="button" class="card" data-screen="ozon-buyer">
+            <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
+            <span class="card-title">Проверка покупателя</span>
+            <span class="card-description">Поиск заказов Ozon FBS по номеру отправления</span>
             <span class="card-link">Открыть <svg aria-hidden="true"><use href="#arrow"></use></svg></span>
           </button>
           <button type="button" class="card" data-screen="gtd">
@@ -572,6 +580,37 @@
         <p id="market-limits-message" role="status"></p>
         <button type="button" class="print-action" id="market-save-limits">Сохранить и пересчитать</button>
       </dialog>
+    </section>
+    <section id="ozon-buyer" class="session ozon" hidden>
+      <header class="ozon-heading">
+        <div>
+          <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
+          <h1 tabindex="-1">Проверка покупателя</h1>
+          <p>Заказы Ozon FBS за последние три месяца по первой части номера отправления.</p>
+        </div>
+      </header>
+      <div class="ozon-panel">
+        <form id="buyer-form" class="ozon-controls">
+          <label>Номер отправления <input id="buyer-number" type="text" autocomplete="off" spellcheck="false"
+            maxlength="66" placeholder="0101034064-0544-1" aria-describedby="buyer-hint" required></label>
+          <button type="submit" class="print-action" id="buyer-submit">Найти заказы</button>
+        </form>
+        <p id="buyer-hint">Можно вставить полный номер или цифры до первого тире, например 0101034064.</p>
+        <div class="ozon-progress" id="buyer-progress" hidden>
+          <progress aria-label="Поиск заказов"></progress><span id="buyer-progress-message" role="status"></span>
+        </div>
+        <p id="buyer-status" role="status"></p>
+        <p id="buyer-warning" class="ozon-warning" role="status" hidden></p>
+      </div>
+      <div class="ozon-panel buyer-results" id="buyer-results" hidden>
+        <p id="buyer-period"></p>
+        <div class="ozon-table-scroll" tabindex="0" aria-label="Заказы с совпавшим префиксом">
+          <table class="ozon-table">
+            <thead><tr><th scope="col">Дата</th><th scope="col">Номер заказа</th><th scope="col">Статус</th><th scope="col">Товар</th><th scope="col">Фото</th></tr></thead>
+            <tbody id="buyer-rows"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
   </main>
 </body>

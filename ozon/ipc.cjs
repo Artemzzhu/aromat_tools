@@ -109,6 +109,30 @@ function registerOzon() {
 
   const displayError = (message) => Object.assign(new Error(message), { expose: true })
 
+  let buyerSearchRunning = false
+  handle('buyer-search', async (event, value) => {
+    const { buyerPrefix, searchBuyer } = require('./buyer.cjs')
+    const prefix = buyerPrefix(value)
+    if (!prefix) throw displayError('Введите номер отправления или цифры до первого тире.')
+    if (buyerSearchRunning) throw displayError('Поиск заказов уже идёт.')
+    buyerSearchRunning = true
+    try {
+      const credentials = await requireCredentials().catch((error) => { throw displayError(error.message) })
+      return await searchBuyer(getClient(credentials), prefix, {
+        progress: (message) => {
+          if (!event.sender.isDestroyed()) event.sender.send('ozon:buyer-progress', message)
+        }
+      }).catch((error) => {
+        if (error.status === 401 || error.status === 403 || error.message.startsWith('Ozon отказал в доступе.')) {
+          throw displayError('Ozon отказал в доступе. Проверьте права ключа на чтение отправлений FBS.')
+        }
+        throw displayError('Не удалось загрузить отправления FBS. Повторите поиск.')
+      })
+    } finally {
+      buyerSearchRunning = false
+    }
+  })
+
   handle('settings', async () => {
     try {
       const credentials = await readCredentials()
