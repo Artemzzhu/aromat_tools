@@ -125,7 +125,7 @@
     for (const buyer of annualRows.slice(currentPage * pageSize, (currentPage + 1) * pageSize)) {
       const row = document.createElement('tr')
       row.insertCell().textContent = buyer.prefix
-      row.insertCell().textContent = formatCount.format(buyer.orders)
+      row.insertCell().textContent = buyer.ordered ? formatCount.format(buyer.ordered) : '—'
       const cancellations = row.insertCell()
       cancellations.textContent = cancelRate(buyer)
       const quantities = document.createElement('small')
@@ -168,7 +168,7 @@
       get('annual-summary').hidden = false
       const warnings = []
       if (!complete) warnings.push('Ozon вернул часть отправлений. Количество заказов и процент отмен могут измениться после полной загрузки.')
-      if (missingQuantities) warnings.push('Для части товаров Ozon не указал количество. Процент рассчитан по известным количествам.')
+      if (missingQuantities) warnings.push('Для части товаров Ozon не указал количество. Количество и процент рассчитаны по доступным данным.')
       if (financialUnavailable) warnings.push('Ozon не предоставил финансовые данные для части запросов. Поле «Кластер получения» может быть неполным.')
       get('annual-warning').textContent = warnings.join(' ')
       get('annual-warning').hidden = !warnings.length

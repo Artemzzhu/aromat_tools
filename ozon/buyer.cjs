@@ -227,19 +227,21 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
       const prefix = number[1]
       const orderNumber = typeof posting.order_number === 'string' && posting.order_number.trim()
       const orderKey = orderNumber || prefix + '-' + number[2]
-      const buyer = buyers.get(prefix) ?? { orders: new Set(), clusters: new Set(), received: 0, cancelled: 0 }
+      const buyer = buyers.get(prefix) ?? { orders: new Set(), clusters: new Set(), ordered: 0, received: 0, cancelled: 0 }
       buyer.orders.add(orderKey)
       const state = completedPosting(posting)
-      if (state !== 'pending') {
-        const products = posting.products
-        if (!Array.isArray(products) || !products.length) {
-          missingQuantities = true
-        } else {
-          for (const product of products) {
-            const quantity = product?.quantity
-            if (Number.isSafeInteger(quantity) && quantity > 0) buyer[state] += quantity
-            else missingQuantities = true
+      const products = posting.products
+      if (!Array.isArray(products) || !products.length) {
+        missingQuantities = true
+      } else {
+        for (const product of products) {
+          const quantity = product?.quantity
+          if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+            missingQuantities = true
+            continue
           }
+          buyer.ordered += quantity
+          if (state !== 'pending') buyer[state] += quantity
         }
       }
       const cluster = posting.financial_data?.cluster_to
@@ -257,7 +259,7 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
     totals.cancelled += cancelled
     const orders = buyer.orders.size
     if (orders <= 2) continue
-    rows.push({ prefix, orders, received, cancelled, clusters: [...buyer.clusters].sort((a, b) => a.localeCompare(b, 'ru')) })
+    rows.push({ prefix, orders, ordered: buyer.ordered, received, cancelled, clusters: [...buyer.clusters].sort((a, b) => a.localeCompare(b, 'ru')) })
   }
   rows.sort((a, b) => b.orders - a.orders || a.prefix.localeCompare(b.prefix))
   return { period, rows, totals, complete, interrupted, financialUnavailable, missingQuantities }
