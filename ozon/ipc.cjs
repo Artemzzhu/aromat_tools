@@ -123,7 +123,13 @@ function registerOzon() {
         if (error.status === 401 || error.status === 403 || error.message.startsWith('Ozon отказал в доступе.')) {
           throw displayError('Ozon отказал в доступе. Проверьте права ключа на чтение отправлений FBS.')
         }
-        throw displayError('Не удалось загрузить отправления FBS. Повторите попытку.')
+        if (error.code === 'FBS_RESPONSE') {
+          throw displayError('Ozon вернул список отправлений FBS в неожиданном формате.')
+        }
+        if (Number.isInteger(error.status)) {
+          throw displayError('Ozon вернул HTTP ' + error.status + ' при загрузке отправлений FBS.')
+        }
+        throw displayError('Не удалось получить ответ Ozon при загрузке отправлений FBS. Повторите попытку.')
       })
     } finally {
       buyerRequestRunning = false

@@ -103,31 +103,49 @@ async function attachImages(client, postings, progress) {
   return failed
 }
 
+function postingsPage(result) {
+  const hasNext = result?.has_next
+  const postings = result?.postings ?? (hasNext === false ? [] : undefined)
+  if (!Array.isArray(postings) || (hasNext !== undefined && typeof hasNext !== 'boolean')) {
+    const error = new Error('Некорректная страница списка FBS.')
+    error.code = 'FBS_RESPONSE'
+    throw error
+  }
+  return {
+    postings, cursor: result.cursor,
+    hasNext: hasNext ?? Boolean(result.cursor && postings.length >= pageSize)
+  }
+}
+
 async function scanPostings(client, period, onPage, withFinancial = false) {
   const seen = new Set()
   let cursor = ''
   let pages = 0
+  let financialUnavailable = false
   for (;;) {
     let result
     try {
-      result = await client.request('fbsPostings', {
-        cursor, limit: pageSize, sort_dir: 'DESC',
+      result = postingsPage(await client.request('fbsPostings', {
+        cursor, limit: pageSize,
         filter: { ...period, integration_type_flow: ['ozon'] },
         ...(withFinancial ? { with: { financial_data: true } } : {})
-      })
-      if (!Array.isArray(result?.postings) || typeof result.has_next !== 'boolean') {
-        throw new Error('Некорректная страница списка FBS.')
-      }
+      }))
     } catch (error) {
+      // Some accounts can list shipments but cannot request the financial fields.
+      if (withFinancial && !pages && (error.status === 400 || error.status === 403)) {
+        withFinancial = false
+        financialUnavailable = true
+        continue
+      }
       if (!pages) throw error
-      return { complete: false, interrupted: true }
+      return { complete: false, interrupted: true, financialUnavailable }
     }
     pages++
     onPage(result.postings)
-    if (!result.has_next) return { complete: true, interrupted: false }
+    if (!result.hasNext) return { complete: true, interrupted: false, financialUnavailable }
     cursor = result.cursor
     if (typeof cursor !== 'string' || !cursor || seen.has(cursor) || pages >= maximumPages) {
-      return { complete: false, interrupted: false }
+      return { complete: false, interrupted: false, financialUnavailable }
     }
     seen.add(cursor)
   }
@@ -135,18 +153,21 @@ async function scanPostings(client, period, onPage, withFinancial = false) {
 
 async function scanAnnualPostings(client, now, onPage, withFinancial = false) {
   const period = annualPeriod(now)
-  // Keep each request within 365 days when the calendar year includes February 29.
-  const day = 86400000
   const start = Date.parse(period.since)
   const end = Date.parse(period.to)
-  const midpoint = new Date(start + 180 * day).toISOString()
-  const ranges = end - start > 365 * day
-    ? [{ since: period.since, to: midpoint }, { since: midpoint, to: period.to }]
-    : [period]
+  const windowSize = 90 * 86400000
+  const ranges = []
+  for (let to = end; to > start;) {
+    const since = Math.max(start, to - windowSize)
+    ranges.push({ since: new Date(since).toISOString(), to: new Date(to).toISOString() })
+    to = since
+  }
   let scanned = 0
   let receivedPage = false
   let complete = true
   let interrupted = false
+  let financialUnavailable = false
+  let firstError
   for (const range of ranges) {
     try {
       const result = await scanPostings(client, range, (page) => {
@@ -156,13 +177,19 @@ async function scanAnnualPostings(client, now, onPage, withFinancial = false) {
       }, withFinancial)
       complete &&= result.complete
       interrupted ||= result.interrupted
+      if (result.financialUnavailable) {
+        withFinancial = false
+        financialUnavailable = true
+      }
     } catch (error) {
-      if (!receivedPage) throw error
+      firstError ??= error
       complete = false
       interrupted = true
+      if ([401, 403, 404, 429].includes(error.status) || (!receivedPage && error.status !== 400)) break
     }
   }
-  return { period, complete, interrupted }
+  if (!receivedPage && firstError) throw firstError
+  return { period, complete, interrupted, financialUnavailable }
 }
 
 async function searchBuyer(client, prefix, { now = Date.now(), progress = () => {} } = {}) {
@@ -184,7 +211,7 @@ async function searchBuyer(client, prefix, { now = Date.now(), progress = () => 
 async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} } = {}) {
   const buyers = new Map()
   const postingNumbers = new Set()
-  const { period, complete, interrupted } = await scanAnnualPostings(client, now, (page, scanned) => {
+  const { period, complete, interrupted, financialUnavailable } = await scanAnnualPostings(client, now, (page, scanned) => {
     for (const posting of page) {
       const number = typeof posting?.posting_number === 'string' && /^(\d+)-(\d+)-\d+$/.exec(posting.posting_number)
       if (!number || posting.status === 'cancelled_from_split_pending' || postingNumbers.has(posting.posting_number)) continue
@@ -210,7 +237,7 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
     rows.push({ prefix, orders, cancelled, clusters: [...buyer.clusters].sort((a, b) => a.localeCompare(b, 'ru')) })
   }
   rows.sort((a, b) => b.orders - a.orders || a.prefix.localeCompare(b.prefix))
-  return { period, rows, complete, interrupted }
+  return { period, rows, complete, interrupted, financialUnavailable }
 }
 
 module.exports = { buyerPrefix, searchBuyer, listRepeatBuyers }

@@ -56,7 +56,11 @@ function createOzonClient(credentials, { fetch = globalThis.fetch, sleep = delay
           }
         }
         const status = response?.status
-        if (status === 401 || status === 403) throw new Error('Ozon отказал в доступе. Проверьте Client ID и права API Key.')
+        if (status === 401 || status === 403) {
+          const error = new Error('Ozon отказал в доступе. Проверьте Client ID и права API Key.')
+          error.status = status
+          throw error
+        }
         const transient = networkFailure || status === 408 || status === 429 || status >= 500
         if (response?.body) await response.body.cancel().catch(() => {})
         if (!transient || attempt === 4) {

@@ -151,13 +151,16 @@
         get('annual-status').textContent = result.message
         return
       }
-      const { period, rows, complete } = result.data
+      const { period, rows, complete, financialUnavailable } = result.data
       annualRows = rows
       currentPage = 0
       get('annual-status').textContent = rows.length ? 'Покупателей ' + formatCount.format(rows.length)
         : complete ? 'Покупателей с тремя и более заказами не найдено.' : 'Среди загруженных отправлений совпадений пока нет.'
-      get('annual-warning').textContent = 'Ozon вернул часть отправлений. Количество заказов и процент отмен могут измениться после полной загрузки.'
-      get('annual-warning').hidden = complete
+      const warnings = []
+      if (!complete) warnings.push('Ozon вернул часть отправлений. Количество заказов и процент отмен могут измениться после полной загрузки.')
+      if (financialUnavailable) warnings.push('Ozon не предоставил финансовые данные для части запросов. Поле «Кластер отправки» может быть неполным.')
+      get('annual-warning').textContent = warnings.join(' ')
+      get('annual-warning').hidden = !warnings.length
       get('annual-period').textContent = 'Период с ' + date(period.since) + ' по ' + date(period.to)
       renderAnnualPage()
       get('annual-results').hidden = !rows.length

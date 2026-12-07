@@ -38,29 +38,38 @@ test('FBS buyer history scans all pages, compares the whole prefix, and joins pr
       const input = JSON.parse(options.body)
       const route = new URL(target).pathname
       calls.push([route, input])
-      if (route === '/v4/posting/fbs/list') return Response.json(input.cursor ? {
-        has_next: false,
-        postings: [
-          received,
-          { ...posting('0101034064-0545-1', { status: 'cancelled' }), in_process_at: '2026-03-07T08:30:00.000Z' },
-          posting('0101034064-0544-2', { status: 'delivering', substatus: 'posting_on_way_to_pickup_point', day: 6 }),
-          posting('01010340640-0000-1'),
-          posting('101034064-0544-1')
-        ]
-      } : { has_next: true, cursor: 'next', postings: [received] })
+      if (route === '/v4/posting/fbs/list') {
+        if (input.filter.to !== '2026-12-07T08:30:00.000Z') {
+          const old = '2026-03-07T08:30:00.000Z'
+          return Response.json({ postings: input.filter.since < old && old <= input.filter.to
+            ? [{ ...posting('0101034064-0545-1', { status: 'cancelled' }), in_process_at: old }] : [] })
+        }
+        return Response.json(input.cursor ? {
+          has_next: false,
+          postings: [
+            received,
+            posting('0101034064-0544-2', { status: 'delivering', substatus: 'posting_on_way_to_pickup_point', day: 6 }),
+            posting('01010340640-0000-1'),
+            posting('101034064-0544-1')
+          ]
+        } : { has_next: true, cursor: 'next', postings: [received] })
+      }
       return Response.json({ items: [{ sku: 500, sources: [{ sku }], primary_image: ['https://ir.ozone.ru/s3/product.png'] }] })
     }
   })
   const results = await searchBuyer(client, '0101034064', { now, progress: (msg) => progress.push(msg) })
-  assert.deepEqual(calls.map(([path]) => path), ['/v4/posting/fbs/list', '/v4/posting/fbs/list', '/v3/product/info/list'])
-  assert.deepEqual(calls[0][1].filter, { since: '2025-12-07T08:30:00.000Z', to: '2026-12-07T08:30:00.000Z', integration_type_flow: ['ozon'] })
-  assert.equal(calls[1][1].cursor, 'next')
-  assert.deepEqual(calls[2][1], { sku: [sku] })
+  const postingCalls = calls.filter(([path]) => path === '/v4/posting/fbs/list')
+  assert.equal(postingCalls.length, 6)
+  assert.equal(postingCalls[0][1].filter.to, '2026-12-07T08:30:00.000Z')
+  assert.equal(postingCalls.at(-1)[1].filter.since, '2025-12-07T08:30:00.000Z')
+  assert.deepEqual(postingCalls[0][1].filter.integration_type_flow, ['ozon'])
+  assert.equal(postingCalls[1][1].cursor, 'next')
+  assert.deepEqual(calls.at(-1), ['/v3/product/info/list', { sku: [sku] }])
   assert.deepEqual(results.postings.map((item) => item.status), ['В пути в пункт выдачи', 'Получено', 'Отменено'])
   assert.equal(results.postings[2].date, '2026-03-07T08:30:00.000Z')
   assert.equal(results.postings[0].orderNumber, '0101034064-0544')
   assert.equal(results.postings[1].products[0].image, 'https://ir.ozone.ru/s3/product.png')
-  assert.equal(progress[1].matched, 3)
+  assert.equal(progress.filter(({ stage }) => stage === 'postings').at(-1).matched, 3)
   assert.equal(results.complete, true)
   assert.doesNotMatch(JSON.stringify(results), /customer|Private|secret/)
 })
@@ -117,7 +126,8 @@ test('repeat buyers count unique orders across pages and report only full cancel
     { prefix: '001', orders: 4, cancelled: 0, clusters: [] },
     { prefix: '0101034064', orders: 3, cancelled: 1, clusters: ['Москва', 'Урал'] }
   ])
-  assert.deepEqual(requests[0].filter, { since: '2025-12-07T08:30:00.000Z', to: '2026-12-07T08:30:00.000Z', integration_type_flow: ['ozon'] })
+  assert.equal(requests[0].filter.to, '2026-12-07T08:30:00.000Z')
+  assert.equal(requests.at(-1).filter.since, '2025-12-07T08:30:00.000Z')
   assert.deepEqual(requests[0].with, { financial_data: true })
 })
 
@@ -129,9 +139,38 @@ test('repeat-buyer report preserves a partial result and splits a year containin
     if (ranges.length > 1) throw new Error('test failure')
     return { has_next: false, postings: [1, 2, 3].map((n) => posting('001-000' + n + '-1')) }
   } }, { now: Date.parse('2024-12-07T08:30Z') })
-  assert.equal(ranges.length, 2)
-  assert.equal(ranges[0].to, ranges[1].since)
+  assert.equal(ranges.length, 5)
+  assert.equal(ranges[0].since, ranges[1].to)
+  assert.equal(ranges.at(-1).since, '2023-12-07T08:30:00.000Z')
   assert.equal(result.rows[0].orders, 3)
   assert.equal(result.complete, false)
   assert.equal(result.interrupted, true)
+})
+
+test('annual FBS report recovers when financial fields are refused and retains all statuses', async () => {
+  const { listRepeatBuyers } = require('../ozon/buyer.cjs')
+  const requests = []
+  const result = await listRepeatBuyers({
+    request: async (_method, input) => {
+      requests.push(input)
+      const days = (Date.parse(input.filter.to) - Date.parse(input.filter.since)) / 86400000
+      assert.ok(days > 0 && days <= 90)
+      assert.equal(Object.hasOwn(input, 'sort_dir'), false)
+      if (input.with) throw Object.assign(new Error('Data forbidden'), { status: 403 })
+      if (requests.length === 2) return { postings: [1, 2, 3].map((n) => posting('001-000' + n + '-1', {
+        status: n === 1 ? 'cancelled' : 'delivered'
+      })) }
+      return { has_next: false }
+    }
+  }, { now })
+  assert.equal(requests.length, 6)
+  assert.equal(result.complete, true)
+  assert.equal(result.financialUnavailable, true)
+  assert.deepEqual(result.rows, [{ prefix: '001', orders: 3, cancelled: 1, clusters: [] }])
+})
+
+test('annual FBS search rejects unrecognized responses instead of claiming there are no orders', async () => {
+  await assert.rejects(searchBuyer({
+    request: async () => ({ result: { unexpected: true } })
+  }, '001', { now }), { code: 'FBS_RESPONSE' })
 })
