@@ -88,4 +88,8 @@
 
 #ozon-buyer .buyer-tabs { margin-bottom: 12px; }
 #ozon-buyer .buyer-pages { margin-top: 12px; }
-#buyer-annual-view .ozon-table tr > :nth-child(-n + 3) { width: 1%; white-space: nowrap; }
+#ozon-buyer:has(#buyer-annual-view:not([hidden])) { max-width: 1240px; }
+#buyer-annual-view .ozon-table { min-width: 620px; }
+#buyer-annual-view .ozon-table tr > :nth-child(-n + 3) { width: 18%; white-space: nowrap; }
+#buyer-annual-view .ozon-table th,
+#buyer-annual-view .ozon-table td { padding-inline: 14px; }

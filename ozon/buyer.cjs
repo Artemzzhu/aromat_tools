@@ -208,6 +208,13 @@ async function searchBuyer(client, prefix, { now = Date.now(), progress = () => 
   return { prefix, period, postings, complete, interrupted, imageWarning }
 }
 
+function completedPosting({ status, substatus }) {
+  if (status === 'cancelled') return 'cancelled'
+  if (substatus === 'posting_in_pickup_point' || substatus === 'posting_conditionally_delivered') return 'pending'
+  if (status === 'delivered' || substatus === 'posting_received' || substatus === 'posting_delivered') return 'received'
+  return 'pending'
+}
+
 async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} } = {}) {
   const buyers = new Map()
   const postingNumbers = new Set()
@@ -220,9 +227,12 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
       const orderNumber = typeof posting.order_number === 'string' && posting.order_number.trim()
       const orderKey = orderNumber || prefix + '-' + number[2]
       const buyer = buyers.get(prefix) ?? { orders: new Map(), clusters: new Set() }
-      // Any live or received part means the order was only partially cancelled.
-      buyer.orders.set(orderKey, (buyer.orders.get(orderKey) ?? true) && posting.status === 'cancelled')
-      const cluster = posting.financial_data?.cluster_from
+      const order = buyer.orders.get(orderKey) ?? { pending: false, received: false }
+      const state = completedPosting(posting)
+      order.pending ||= state === 'pending'
+      order.received ||= state === 'received'
+      buyer.orders.set(orderKey, order)
+      const cluster = posting.financial_data?.cluster_to
       const name = typeof cluster === 'string' ? cluster.trim() : ''
       if (name) buyer.clusters.add(name)
       buyers.set(prefix, buyer)
@@ -230,14 +240,23 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
     progress({ stage: 'annual', scanned })
   }, true)
   const rows = []
+  const totals = { received: 0, cancelled: 0 }
   for (const [prefix, buyer] of buyers) {
+    let received = 0
+    let cancelled = 0
+    for (const order of buyer.orders.values()) {
+      if (order.pending) continue
+      if (order.received) received++
+      else cancelled++
+    }
+    totals.received += received
+    totals.cancelled += cancelled
     const orders = buyer.orders.size
     if (orders <= 2) continue
-    const cancelled = [...buyer.orders.values()].filter(Boolean).length
-    rows.push({ prefix, orders, cancelled, clusters: [...buyer.clusters].sort((a, b) => a.localeCompare(b, 'ru')) })
+    rows.push({ prefix, orders, received, cancelled, clusters: [...buyer.clusters].sort((a, b) => a.localeCompare(b, 'ru')) })
   }
   rows.sort((a, b) => b.orders - a.orders || a.prefix.localeCompare(b.prefix))
-  return { period, rows, complete, interrupted, financialUnavailable }
+  return { period, rows, totals, complete, interrupted, financialUnavailable }
 }
 
 module.exports = { buyerPrefix, searchBuyer, listRepeatBuyers }

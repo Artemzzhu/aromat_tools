@@ -114,6 +114,8 @@
 
   const pageSize = 100
   const formatPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
+  const cancelRate = ({ received, cancelled }) => received + cancelled
+    ? formatPercent.format(cancelled / (received + cancelled)) : '—'
   let annualRows = []
   let currentPage = 0
 
@@ -125,8 +127,8 @@
       row.insertCell().textContent = buyer.prefix
       row.insertCell().textContent = formatCount.format(buyer.orders)
       const cancellations = row.insertCell()
-      cancellations.textContent = formatPercent.format(buyer.cancelled / buyer.orders)
-      cancellations.title = 'Полностью отменено: ' + formatCount.format(buyer.cancelled)
+      cancellations.textContent = cancelRate(buyer)
+      cancellations.title = 'Получено ' + formatCount.format(buyer.received) + ' · Отменено ' + formatCount.format(buyer.cancelled)
       row.insertCell().textContent = buyer.clusters.join(', ') || '—'
       fragment.append(row)
     }
@@ -143,6 +145,7 @@
     if (loadAnnual.disabled) return
     loadAnnual.disabled = true
     get('annual-results').hidden = true
+    get('annual-summary').hidden = true
     get('annual-warning').hidden = true
     get('annual-status').textContent = 'Загружаем отправления FBS за 12 месяцев…'
     try {
@@ -151,14 +154,19 @@
         get('annual-status').textContent = result.message
         return
       }
-      const { period, rows, complete, financialUnavailable } = result.data
+      const { period, rows, totals, complete, financialUnavailable } = result.data
       annualRows = rows
       currentPage = 0
       get('annual-status').textContent = rows.length ? 'Покупателей ' + formatCount.format(rows.length)
         : complete ? 'Покупателей с тремя и более заказами не найдено.' : 'Среди загруженных отправлений совпадений пока нет.'
+      get('annual-rate').textContent = (complete ? 'Общий процент отмен за 12 месяцев' : 'Процент отмен по загруженным заказам') +
+        ' · ' + cancelRate(totals)
+      get('annual-counts').textContent = 'Получено ' + formatCount.format(totals.received) +
+        ' · Полностью отменено ' + formatCount.format(totals.cancelled)
+      get('annual-summary').hidden = false
       const warnings = []
       if (!complete) warnings.push('Ozon вернул часть отправлений. Количество заказов и процент отмен могут измениться после полной загрузки.')
-      if (financialUnavailable) warnings.push('Ozon не предоставил финансовые данные для части запросов. Поле «Кластер отправки» может быть неполным.')
+      if (financialUnavailable) warnings.push('Ozon не предоставил финансовые данные для части запросов. Поле «Кластер получения» может быть неполным.')
       get('annual-warning').textContent = warnings.join(' ')
       get('annual-warning').hidden = !warnings.length
       get('annual-period').textContent = 'Период с ' + date(period.since) + ' по ' + date(period.to)

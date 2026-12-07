@@ -623,14 +623,18 @@
           </div>
           <p>Покупатели с 3 и более заказами Ozon FBS за последние 12 месяцев.</p>
           <p id="buyer-annual-status" role="status"></p>
+          <div id="buyer-annual-summary" hidden>
+            <p><strong id="buyer-annual-rate"></strong></p>
+            <p id="buyer-annual-counts"></p>
+          </div>
           <p id="buyer-annual-warning" class="ozon-warning" role="status" hidden></p>
         </div>
         <div class="ozon-panel buyer-results" id="buyer-annual-results" hidden>
           <p id="buyer-annual-period"></p>
-          <p>В процент отмен входят полностью отменённые заказы.</p>
+          <p>Процент отмен рассчитывается по полученным и полностью отменённым заказам.</p>
           <div class="ozon-table-scroll" tabindex="0" aria-label="Сводка по покупателям">
             <table class="ozon-table">
-              <thead><tr><th scope="col">Номер покупателя</th><th scope="col">Заказов</th><th scope="col">Отмены, %</th><th scope="col">Кластер отправки</th></tr></thead>
+              <thead><tr><th scope="col">Номер покупателя</th><th scope="col">Заказов</th><th scope="col">Отмены, %</th><th scope="col">Кластер получения</th></tr></thead>
               <tbody id="buyer-annual-rows"></tbody>
             </table>
           </div>
