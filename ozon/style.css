@@ -93,3 +93,5 @@
 #buyer-annual-view .ozon-table tr > :nth-child(-n + 3) { width: 18%; white-space: nowrap; }
 #buyer-annual-view .ozon-table th,
 #buyer-annual-view .ozon-table td { padding-inline: 14px; }
+
+#buyer-annual-view td:nth-child(3) small { white-space: normal; }

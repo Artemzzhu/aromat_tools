@@ -128,7 +128,9 @@
       row.insertCell().textContent = formatCount.format(buyer.orders)
       const cancellations = row.insertCell()
       cancellations.textContent = cancelRate(buyer)
-      cancellations.title = 'Получено ' + formatCount.format(buyer.received) + ' · Отменено ' + formatCount.format(buyer.cancelled)
+      const quantities = document.createElement('small')
+      quantities.textContent = 'Получено ' + formatCount.format(buyer.received) + ' шт. · Отменено ' + formatCount.format(buyer.cancelled) + ' шт.'
+      cancellations.append(quantities)
       row.insertCell().textContent = buyer.clusters.join(', ') || '—'
       fragment.append(row)
     }
@@ -154,18 +156,19 @@
         get('annual-status').textContent = result.message
         return
       }
-      const { period, rows, totals, complete, financialUnavailable } = result.data
+      const { period, rows, totals, complete, financialUnavailable, missingQuantities } = result.data
       annualRows = rows
       currentPage = 0
       get('annual-status').textContent = rows.length ? 'Покупателей ' + formatCount.format(rows.length)
         : complete ? 'Покупателей с тремя и более заказами не найдено.' : 'Среди загруженных отправлений совпадений пока нет.'
-      get('annual-rate').textContent = (complete ? 'Общий процент отмен за 12 месяцев' : 'Процент отмен по загруженным заказам') +
+      get('annual-rate').textContent = (complete ? 'Общий процент отмен товаров за 12 месяцев' : 'Процент отмен товаров по загруженным отправлениям') +
         ' · ' + cancelRate(totals)
       get('annual-counts').textContent = 'Получено ' + formatCount.format(totals.received) +
-        ' · Полностью отменено ' + formatCount.format(totals.cancelled)
+        ' шт. · Отменено ' + formatCount.format(totals.cancelled) + ' шт.'
       get('annual-summary').hidden = false
       const warnings = []
       if (!complete) warnings.push('Ozon вернул часть отправлений. Количество заказов и процент отмен могут измениться после полной загрузки.')
+      if (missingQuantities) warnings.push('Для части товаров Ozon не указал количество. Процент рассчитан по известным количествам.')
       if (financialUnavailable) warnings.push('Ozon не предоставил финансовые данные для части запросов. Поле «Кластер получения» может быть неполным.')
       get('annual-warning').textContent = warnings.join(' ')
       get('annual-warning').hidden = !warnings.length

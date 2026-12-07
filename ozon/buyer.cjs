@@ -218,6 +218,7 @@ function completedPosting({ status, substatus }) {
 async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} } = {}) {
   const buyers = new Map()
   const postingNumbers = new Set()
+  let missingQuantities = false
   const { period, complete, interrupted, financialUnavailable } = await scanAnnualPostings(client, now, (page, scanned) => {
     for (const posting of page) {
       const number = typeof posting?.posting_number === 'string' && /^(\d+)-(\d+)-\d+$/.exec(posting.posting_number)
@@ -226,12 +227,21 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
       const prefix = number[1]
       const orderNumber = typeof posting.order_number === 'string' && posting.order_number.trim()
       const orderKey = orderNumber || prefix + '-' + number[2]
-      const buyer = buyers.get(prefix) ?? { orders: new Map(), clusters: new Set() }
-      const order = buyer.orders.get(orderKey) ?? { pending: false, received: false }
+      const buyer = buyers.get(prefix) ?? { orders: new Set(), clusters: new Set(), received: 0, cancelled: 0 }
+      buyer.orders.add(orderKey)
       const state = completedPosting(posting)
-      order.pending ||= state === 'pending'
-      order.received ||= state === 'received'
-      buyer.orders.set(orderKey, order)
+      if (state !== 'pending') {
+        const products = posting.products
+        if (!Array.isArray(products) || !products.length) {
+          missingQuantities = true
+        } else {
+          for (const product of products) {
+            const quantity = product?.quantity
+            if (Number.isSafeInteger(quantity) && quantity > 0) buyer[state] += quantity
+            else missingQuantities = true
+          }
+        }
+      }
       const cluster = posting.financial_data?.cluster_to
       const name = typeof cluster === 'string' ? cluster.trim() : ''
       if (name) buyer.clusters.add(name)
@@ -242,13 +252,7 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
   const rows = []
   const totals = { received: 0, cancelled: 0 }
   for (const [prefix, buyer] of buyers) {
-    let received = 0
-    let cancelled = 0
-    for (const order of buyer.orders.values()) {
-      if (order.pending) continue
-      if (order.received) received++
-      else cancelled++
-    }
+    const { received, cancelled } = buyer
     totals.received += received
     totals.cancelled += cancelled
     const orders = buyer.orders.size
@@ -256,7 +260,7 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
     rows.push({ prefix, orders, received, cancelled, clusters: [...buyer.clusters].sort((a, b) => a.localeCompare(b, 'ru')) })
   }
   rows.sort((a, b) => b.orders - a.orders || a.prefix.localeCompare(b.prefix))
-  return { period, rows, totals, complete, interrupted, financialUnavailable }
+  return { period, rows, totals, complete, interrupted, financialUnavailable, missingQuantities }
 }
 
 module.exports = { buyerPrefix, searchBuyer, listRepeatBuyers }

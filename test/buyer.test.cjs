@@ -92,7 +92,7 @@ test('buyer search distinguishes an empty result from a failed request', async (
   await assert.rejects(searchBuyer({ request: async () => { throw new Error('offline') } }, '0101034064', { now }), /offline/)
 })
 
-test('repeat buyers count unique orders across pages and report only full cancellations', async () => {
+test('repeat buyers count unique orders and total received or cancelled product units across pages', async () => {
   const { listRepeatBuyers } = require('../ozon/buyer.cjs')
   const row = (number, status, cluster) => ({
     ...posting(number, { status }), financial_data: { cluster_from: 'Отправление', cluster_to: cluster }
@@ -104,7 +104,7 @@ test('repeat buyers count unique orders across pages and report only full cancel
       requests.push(input)
       if (!input.cursor) return {
         has_next: true, cursor: 'next', postings: [
-          row('0101034064-0544-1', 'cancelled', 'Москва'),
+          { ...row('0101034064-0544-1', 'cancelled', 'Москва'), products: [{ quantity: 3 }, { quantity: 1 }] },
           row('0101034064-0544-2', 'delivered', 'Урал'),
           row('0101034064-0545-1', 'cancelled', 'Москва'),
           row('0101034064-0546-1', 'delivering', 'Урал'),
@@ -128,10 +128,10 @@ test('repeat buyers count unique orders across pages and report only full cancel
   }, { now })
   assert.equal(result.complete, true)
   assert.deepEqual(result.rows, [
-    { prefix: '0101034064', orders: 5, received: 1, cancelled: 1, clusters: ['Москва', 'Урал'] },
-    { prefix: '001', orders: 4, received: 4, cancelled: 0, clusters: [] }
+    { prefix: '0101034064', orders: 5, received: 4, cancelled: 6, clusters: ['Москва', 'Урал'] },
+    { prefix: '001', orders: 4, received: 8, cancelled: 0, clusters: [] }
   ])
-  assert.deepEqual(result.totals, { received: 7, cancelled: 2 })
+  assert.deepEqual(result.totals, { received: 16, cancelled: 8 })
   assert.equal(requests[0].filter.to, '2026-12-07T08:30:00.000Z')
   assert.equal(requests.at(-1).filter.since, '2025-12-07T08:30:00.000Z')
   assert.deepEqual(requests[0].with, { financial_data: true })
@@ -172,7 +172,7 @@ test('annual FBS report recovers when financial fields are refused and retains a
   assert.equal(requests.length, 6)
   assert.equal(result.complete, true)
   assert.equal(result.financialUnavailable, true)
-  assert.deepEqual(result.rows, [{ prefix: '001', orders: 3, received: 2, cancelled: 1, clusters: [] }])
+  assert.deepEqual(result.rows, [{ prefix: '001', orders: 3, received: 4, cancelled: 2, clusters: [] }])
 })
 
 test('annual FBS search rejects unrecognized responses instead of claiming there are no orders', async () => {
@@ -187,5 +187,19 @@ test('annual totals include one-order buyers even when there are no repeat buyer
     has_next: false, postings: [posting('001-001-1', { status: 'cancelled' }), posting('002-001-1')]
   }) }, { now })
   assert.deepEqual(result.rows, [])
-  assert.deepEqual(result.totals, { received: 1, cancelled: 1 })
+  assert.deepEqual(result.totals, { received: 2, cancelled: 2 })
+})
+
+test('annual unit totals flag unknown quantities without assuming one unit per product row', async () => {
+  const { listRepeatBuyers } = require('../ozon/buyer.cjs')
+  const result = await listRepeatBuyers({ request: async () => ({
+    has_next: false,
+    postings: [
+      posting('001-001-1', { status: 'cancelled', products: [{ quantity: 3 }, { name: 'Unknown quantity' }] }),
+      posting('001-001-2', { status: 'delivering', products: [{ quantity: 5 }] }),
+      posting('002-001-1', { products: [] })
+    ]
+  }) }, { now })
+  assert.deepEqual(result.totals, { received: 0, cancelled: 3 })
+  assert.equal(result.missingQuantities, true)
 })
