@@ -128,8 +128,8 @@ test('repeat buyers count unique orders and total received or cancelled product 
   }, { now })
   assert.equal(result.complete, true)
   assert.deepEqual(result.rows, [
-    { prefix: '0101034064', orders: 5, ordered: 16, received: 4, cancelled: 6, clusters: ['Москва', 'Урал'] },
-    { prefix: '001', orders: 4, ordered: 8, received: 8, cancelled: 0, clusters: [] }
+    { prefix: '0101034064', orders: 5, received: 4, cancelled: 6, clusters: ['Москва', 'Урал'] },
+    { prefix: '001', orders: 4, received: 8, cancelled: 0, clusters: [] }
   ])
   assert.deepEqual(result.totals, { received: 16, cancelled: 8 })
   assert.equal(requests[0].filter.to, '2026-12-07T08:30:00.000Z')
@@ -172,7 +172,7 @@ test('annual FBS report recovers when financial fields are refused and retains a
   assert.equal(requests.length, 6)
   assert.equal(result.complete, true)
   assert.equal(result.financialUnavailable, true)
-  assert.deepEqual(result.rows, [{ prefix: '001', orders: 3, ordered: 6, received: 4, cancelled: 2, clusters: [] }])
+  assert.deepEqual(result.rows, [{ prefix: '001', orders: 3, received: 4, cancelled: 2, clusters: [] }])
 })
 
 test('annual FBS search rejects unrecognized responses instead of claiming there are no orders', async () => {

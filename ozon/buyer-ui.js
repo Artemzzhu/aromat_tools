@@ -125,7 +125,7 @@
     for (const buyer of annualRows.slice(currentPage * pageSize, (currentPage + 1) * pageSize)) {
       const row = document.createElement('tr')
       row.insertCell().textContent = buyer.prefix
-      row.insertCell().textContent = buyer.ordered ? formatCount.format(buyer.ordered) : '—'
+      row.insertCell().textContent = formatCount.format(buyer.received + buyer.cancelled)
       const cancellations = row.insertCell()
       cancellations.textContent = cancelRate(buyer)
       const quantities = document.createElement('small')
