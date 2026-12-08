@@ -116,3 +116,15 @@
 #ozon-lost td small { display: block; color: var(--muted); margin-top: 4px; }
 #ozon-lost #lost-warnings { margin-top: 10px; }
 #ozon-lost #lost-issues { max-height: 160px; overflow: auto; }
+
+#lost-support-text {
+  display: block;
+  width: 100%;
+  min-height: min(45vh, 360px);
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid var(--ozon-line);
+  border-radius: 8px;
+  font: inherit;
+  color: inherit;
+}

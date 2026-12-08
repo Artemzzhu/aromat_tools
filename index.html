@@ -690,6 +690,7 @@
           <label>Порог задержки, дн. <input type="number" id="lost-delay" min="1" max="365" value="14" required></label>
           <button type="submit" class="print-action" id="lost-load">Сверить FBS и FBO</button>
           <button type="button" class="secondary-action" id="lost-export" disabled>Выгрузить Excel</button>
+          <button type="button" class="secondary-action" id="lost-support" disabled>Сформировать обращение</button>
         </form>
         <p>Период включает отправления по дате обработки и возвраты по дате изменения статуса.</p>
         <p id="lost-status" role="status"></p>
@@ -713,6 +714,17 @@
           <button type="button" class="secondary-action" id="lost-next">Далее</button>
         </div>
       </div>
+      <dialog class="ozon-dialog ozon-detail" id="lost-support-dialog" aria-labelledby="lost-support-title">
+        <div class="ozon-heading">
+          <h2 id="lost-support-title">Обращение в поддержку Ozon</h2>
+          <form method="dialog"><button class="secondary-action">Закрыть</button></form>
+        </div>
+        <textarea id="lost-support-text" aria-label="Текст обращения" readonly></textarea>
+        <div class="ozon-controls lost-pages">
+          <button type="button" class="print-action" id="lost-support-copy">Скопировать обращение</button>
+          <span id="lost-support-status" role="status"></span>
+        </div>
+      </dialog>
       <dialog class="ozon-dialog ozon-detail" id="lost-detail">
         <div class="ozon-heading"><h2 id="lost-detail-title"></h2><form method="dialog"><button class="secondary-action">Закрыть</button></form></div>
         <p id="lost-detail-summary"></p>

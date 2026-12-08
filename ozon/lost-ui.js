@@ -47,21 +47,61 @@
     get('detail').showModal()
   }
 
-  get('copy').addEventListener('click', async () => {
-    const row = selectedRow
-    if (!row) return
-    const lines = [
-      'Ozon ' + row.scheme + ' · Отправление ' + row.posting,
+  function supportPosition(row, includeCounts = false) {
+    return [
+      row.scheme + ' · Отправление ' + row.posting + (row.date ? ' · ' + day(row.date) : ''),
       [row.name, row.offerId && 'Артикул ' + row.offerId, row.sku && 'SKU ' + row.sku].filter(Boolean).join(' · '),
-      'В отправлении ' + counts(row.sent) + ' · Возвращено ' + counts(row.returned) +
-        ' · Под подозрением ' + counts(row.suspected) + ' · Утрата подтверждена ' + counts(row.confirmed),
+      includeCounts ? 'В отправлении ' + counts(row.sent) + ' · Возвращено ' + counts(row.returned) : '',
+      'Под подозрением ' + counts(row.suspected) + ' шт. · Утрата подтверждена ' + counts(row.confirmed) + ' шт.',
+      row.handoff ? 'Передано в доставку ' + day(row.handoff) : '',
+      row.cancellation ? 'Причина отмены: ' + row.cancellation : '',
       row.reason,
-      ...row.returns.map((entry) => [entry.id, entry.status, day(entry.date), entry.compensation].filter(Boolean).join(' · '))
-    ]
+      ...row.returns.map((entry) => ['Возврат ' + entry.id, counts(entry.product?.quantity) + ' шт.', entry.status,
+        entry.date ? 'Статус от ' + day(entry.date) : '', entry.place, entry.compensation].filter(Boolean).join(' · '))
+    ].filter(Boolean).join('\n')
+  }
+
+  get('copy').addEventListener('click', async () => {
+    if (!selectedRow) return
     try {
-      await navigator.clipboard.writeText(lines.filter(Boolean).join('\n'))
+      await navigator.clipboard.writeText(supportPosition(selectedRow, true))
       get('copy-status').textContent = 'Данные скопированы.'
     } catch { get('copy-status').textContent = 'Не удалось получить доступ к буферу обмена.' }
+  })
+
+  const flagged = (row) => row.suspected > 0 || row.confirmed > 0
+  get('support').addEventListener('click', () => {
+    const rows = report?.rows.filter(flagged)
+    if (!rows?.length) return
+    const { suspected, confirmed } = report.totals
+    const sections = [
+      'Тема: проверка задержанных возвратов и утраченных товаров Ozon FBS и FBO',
+      'Здравствуйте! Прошу провести сверку по перечисленным ниже отправлениям за период с ' +
+        day(report.from) + ' по ' + day(report.to) + '.',
+      'Позиций ' + counts(rows.length) + ' · Под подозрением ' + counts(suspected) +
+        ' шт. · Утрата подтверждена ' + counts(confirmed) + ' шт.',
+      'По каждой позиции прошу сообщить дату последнего движения, местонахождение товара и количество. ' +
+        'Если товар выдан продавцу или принят обратно на склад Ozon, прошу указать дату и документ, ' +
+        'подтверждающий приёмку или выдачу. Если товар утрачен, прошу подтвердить количество ' +
+        'и сообщить статус, сумму и дату начисления компенсации либо причину отказа.',
+      ...rows.map((row, index) => (index + 1) + '. ' + supportPosition(row, true)),
+      'Спасибо!'
+    ]
+    get('support-text').value = sections.join('\n\n')
+    get('support-status').textContent = ''
+    get('support-dialog').showModal()
+  })
+
+  get('support-copy').addEventListener('click', async () => {
+    const field = get('support-text')
+    try {
+      await navigator.clipboard.writeText(field.value)
+      get('support-status').textContent = 'Обращение скопировано.'
+    } catch {
+      field.focus()
+      field.select()
+      get('support-status').textContent = 'Текст выделен. Нажмите Ctrl+C, чтобы скопировать.'
+    }
   })
 
   function displayRows() {
@@ -70,7 +110,7 @@
     const scheme = get('scheme').value
     const filter = get('filter').value
     const rows = report.rows.filter((row) =>
-      (!scheme || scheme === row.scheme) && (filter === 'all' || (filter === 'review' ? row.checks : row.suspected || row.confirmed)) &&
+      (!scheme || scheme === row.scheme) && (filter === 'all' || (filter === 'review' ? row.checks : flagged(row))) &&
       [row.name, row.offerId, row.sku, row.posting].some((value) => value.toLocaleLowerCase('ru').includes(query)))
     const pages = Math.max(1, Math.ceil(rows.length / size))
     page = Math.min(page, pages - 1)
@@ -106,6 +146,7 @@
     if (get('load').disabled) return
     get('load').disabled = true
     get('export').disabled = true
+    get('support').disabled = true
     get('results').hidden = true
     get('warnings').hidden = true
     get('status').textContent = 'Запрашиваем данные Ozon…'
@@ -134,6 +175,7 @@
       displayRows()
       get('results').hidden = false
       get('export').disabled = false
+      get('support').disabled = !report.rows.some(flagged)
     } catch (error) {
       get('status').textContent = error.message || 'Не удалось сверить товары.'
     } finally { get('load').disabled = false }
