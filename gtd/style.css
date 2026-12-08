@@ -48,3 +48,5 @@
 #gtd-toast:empty { display: none; }
 #gtd-toast { margin: 8px 0 12px; color: #194839; font-size: 14px; }
 #gtd-toast.error { color: #982a37; }
+
+#gtd .gtd-pages { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }

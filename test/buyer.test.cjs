@@ -203,3 +203,36 @@ test('annual unit totals flag unknown quantities without assuming one unit per p
   assert.deepEqual(result.totals, { received: 0, cancelled: 3 })
   assert.equal(result.missingQuantities, true)
 })
+
+test('buyer search shares the annual cache across prefixes and retries an interrupted delta', async () => {
+  const calls = []
+  const latest = now + 120000
+  let fail = false
+  let delta = false
+  const client = {
+    request: async (method, input) => {
+      calls.push({ method, input })
+      if (method === 'productInfo') return { items: [] }
+      if (!delta) return { has_next: false, postings: [posting('001-001-1'), posting('002-001-1')] }
+      if (fail) throw new Error('offline')
+      return { has_next: false, postings: [
+        { ...posting('002-002-1'), in_process_at: new Date(latest - 500).toISOString() },
+        posting('002-001-1')
+      ] }
+    }
+  }
+  assert.equal((await searchBuyer(client, '001', { now })).postings.length, 1)
+  delta = true
+  fail = true
+  const partial = await searchBuyer(client, '002', { now: latest })
+  assert.equal(partial.complete, false)
+  assert.deepEqual(partial.postings.map(({ postingNumber }) => postingNumber), ['002-001-1'])
+  fail = false
+  const result = await searchBuyer(client, '002', { now: latest + 1000 })
+  assert.equal(result.complete, true)
+  assert.deepEqual(result.postings.map(({ postingNumber }) => postingNumber), ['002-002-1', '002-001-1'])
+  const request = calls.at(-1).input
+  assert.equal(request.filter.since, new Date(now - 60000).toISOString())
+  assert.equal(request.filter.to, new Date(latest + 1000).toISOString())
+  assert.equal(calls.filter(({ method }) => method === 'productInfo').length, 1)
+})

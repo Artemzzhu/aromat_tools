@@ -1,5 +1,7 @@
 const maximumPages = 10000
 const pageSize = 100
+const searchSessions = new WeakMap()
+const refreshOverlap = 60000
 
 function buyerPrefix(value) {
   const match = typeof value === 'string' && /^(\d{1,32})(?:-\d{1,20}-\d{1,12})?$/.exec(value.trim())
@@ -78,16 +80,15 @@ function postingDetails(posting) {
   }
 }
 
-async function attachImages(client, postings, progress) {
-  const skus = [...new Set(postings.flatMap(({ products }) => products.map(({ sku }) => sku).filter(Boolean)))]
-  if (!skus.length) return false
-  progress({ stage: 'images' })
-  const pictures = new Map()
+async function attachImages(client, postings, progress, pictures) {
+  const skus = [...new Set(postings.flatMap(({ products }) => products.map(({ sku }) => sku).filter((sku) => sku && !pictures.has(sku))))]
+  if (skus.length) progress({ stage: 'images' })
   let failed = false
   for (let offset = 0; offset < skus.length; offset += 100) {
     try {
       const result = await client.request('productInfo', { sku: skus.slice(offset, offset + 100) })
       if (!Array.isArray(result?.items)) throw new Error('Invalid product response')
+      for (const sku of skus.slice(offset, offset + 100)) pictures.set(sku, '')
       for (const product of result.items) {
         const image = [...(product.primary_image ?? []), ...(product.images ?? [])].map(imageUrl).find(Boolean)
         if (!image) continue
@@ -151,8 +152,7 @@ async function scanPostings(client, period, onPage, withFinancial = false) {
   }
 }
 
-async function scanAnnualPostings(client, now, onPage, withFinancial = false) {
-  const period = annualPeriod(now)
+async function scanPostingRange(client, period, onPage, withFinancial = false) {
   const start = Date.parse(period.since)
   const end = Date.parse(period.to)
   const windowSize = 90 * 86400000
@@ -193,18 +193,39 @@ async function scanAnnualPostings(client, now, onPage, withFinancial = false) {
 }
 
 async function searchBuyer(client, prefix, { now = Date.now(), progress = () => {} } = {}) {
-  const matches = new Map()
-  const { period, complete, interrupted } = await scanAnnualPostings(client, now, (page, scanned) => {
-    for (const posting of page) {
-      const postingNumber = posting?.posting_number
-      if (typeof postingNumber !== 'string' || postingNumber.split('-', 1)[0] !== prefix || matches.has(postingNumber)) continue
-      matches.set(postingNumber, postingDetails(posting))
+  const period = annualPeriod(now)
+  const cached = searchSessions.get(client)
+  const session = cached ?? { byPrefix: new Map(), pictures: new Map(), syncedTo: 0 }
+  const matches = () => session.byPrefix.get(prefix)
+  let complete = true
+  let interrupted = false
+  if (now > session.syncedTo) {
+    const since = cached ? new Date(Math.max(Date.parse(period.since), session.syncedTo - refreshOverlap)).toISOString() : period.since
+    try {
+      ({ complete, interrupted } = await scanPostingRange(client, { since, to: period.to }, (page, scanned) => {
+        for (const posting of page) {
+          const postingNumber = posting?.posting_number
+          if (typeof postingNumber !== 'string') continue
+          const buyer = postingNumber.split('-', 1)[0]
+          const entries = session.byPrefix.get(buyer) ?? new Map()
+          entries.set(postingNumber, postingDetails(posting))
+          session.byPrefix.set(buyer, entries)
+        }
+        progress({ stage: 'postings', scanned, matched: matches()?.size ?? 0, cached: Boolean(cached) })
+      }))
+    } catch (error) {
+      if (!cached) throw error
+      complete = false
+      interrupted = true
     }
-    progress({ stage: 'postings', scanned, matched: matches.size })
-  })
-  const postings = [...matches.values()].sort((a, b) => b.date.localeCompare(a.date) ||
-    a.postingNumber.localeCompare(b.postingNumber, 'ru', { numeric: true }))
-  const imageWarning = await attachImages(client, postings, progress)
+    if (complete) {
+      session.syncedTo = now
+      searchSessions.set(client, session)
+    }
+  }
+  const postings = [...(matches()?.values() ?? [])].filter(({ date }) => !date || Date.parse(date) >= Date.parse(period.since))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.postingNumber.localeCompare(b.postingNumber, 'ru', { numeric: true }))
+  const imageWarning = await attachImages(client, postings, progress, session.pictures)
   return { prefix, period, postings, complete, interrupted, imageWarning }
 }
 
@@ -219,7 +240,7 @@ async function listRepeatBuyers(client, { now = Date.now(), progress = () => {} 
   const buyers = new Map()
   const postingNumbers = new Set()
   let missingQuantities = false
-  const { period, complete, interrupted, financialUnavailable } = await scanAnnualPostings(client, now, (page, scanned) => {
+  const { period, complete, interrupted, financialUnavailable } = await scanPostingRange(client, annualPeriod(now), (page, scanned) => {
     for (const posting of page) {
       const number = typeof posting?.posting_number === 'string' && /^(\d+)-(\d+)-\d+$/.exec(posting.posting_number)
       if (!number || posting.status === 'cancelled_from_split_pending' || postingNumbers.has(posting.posting_number)) continue

@@ -3,6 +3,7 @@
     products: [],
     fileResult: null,
     productQuery: '',
+    pages: { products: 0, file: 0 },
   };
 
   const screen = document.getElementById('gtd');
@@ -56,9 +57,24 @@
     });
   }
 
+  const pageSize = 100;
+  let catalogLoad;
+
+  function visibleRows(kind, rows) {
+    const total = Math.max(1, Math.ceil(rows.length / pageSize));
+    const page = Math.max(0, Math.min(state.pages[kind], total - 1));
+    state.pages[kind] = page;
+    const pager = $('#gtd-' + kind + '-pages');
+    pager.hidden = total === 1;
+    pager.firstElementChild.disabled = page === 0;
+    pager.lastElementChild.disabled = page + 1 >= total;
+    $('#gtd-' + kind + '-page').textContent = (page + 1) + ' из ' + total;
+    return rows.slice(page * pageSize, (page + 1) * pageSize);
+  }
+
   function renderProducts() {
     const tbody = $('#gtd-products-list');
-    const products = filteredProducts();
+    const products = visibleRows('products', filteredProducts());
 
     if (!state.products.length) {
       tbody.innerHTML = '<tr><td colspan="4" class="empty">Справочник пуст</td></tr>';
@@ -87,8 +103,10 @@
       .join('');
   }
 
-  function renderFileResult(result) {
+  function renderFileResult(result, resetPage = true) {
     state.fileResult = result;
+    if (resetPage) state.pages.file = 0;
+    const rows = visibleRows('file', result?.rows ?? []);
     $('#gtd-save-file').disabled = !result;
     $('#gtd-clear-file').disabled = !result;
 
@@ -106,12 +124,12 @@
     $('#gtd-missing-count').textContent = result.missingCount;
     $('#gtd-sheet-name').textContent = result.sheetName;
 
-    if (!result.rows.length) {
+    if (!rows.length) {
       $('#gtd-file-rows').innerHTML = '<tr><td colspan="5" class="empty">Нет строк с артикулом</td></tr>';
       return;
     }
 
-    $('#gtd-file-rows').innerHTML = result.rows
+    $('#gtd-file-rows').innerHTML = rows
       .map((row) => {
         const canAdd = row.status === 'missing';
         return `
@@ -140,16 +158,23 @@
       tab.setAttribute('aria-pressed', String(active));
     });
     $$('.view').forEach((view) => view.classList.toggle('active', view.id === 'gtd-' + tabId));
+    if (tabId === 'products') loadProducts().catch((error) => showToast(error.message, 'error'));
   }
 
-  async function loadProducts() {
-    state.products = await window.gtdApi.listProducts();
-    renderProducts();
+  function loadProducts() {
+    catalogLoad ??= window.gtdApi.listProducts().then((products) => {
+      state.products = products;
+      renderProducts();
+    }).catch((error) => {
+      catalogLoad = undefined;
+      throw error;
+    });
+    return catalogLoad;
   }
 
   async function refreshWorkbookIfLoaded() {
     if (!state.fileResult) return;
-    renderFileResult(await window.gtdApi.reapplyExcel());
+    renderFileResult(await window.gtdApi.reapplyExcel(), false);
   }
 
   async function openDroppedFile(file) {
@@ -168,7 +193,15 @@
     }
   }
 
-  async function boot() {
+  function boot() {
+    $$('[data-page]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const { page, direction } = button.dataset;
+        state.pages[page] += Number(direction);
+        if (page === 'products') renderProducts();
+        else renderFileResult(state.fileResult, false);
+      });
+    });
 
     $$('.tab').forEach((tab) => {
       tab.addEventListener('click', () => switchTab(tab.dataset.tab));
@@ -209,6 +242,7 @@
       const button = event.currentTarget;
       button.disabled = true;
       try {
+        await loadProducts();
         const result = await window.gtdApi.importProducts();
         if (!result) return;
         state.products = result.products;
@@ -224,12 +258,14 @@
 
     $('#gtd-product-search').addEventListener('input', (event) => {
       state.productQuery = event.target.value;
+      state.pages.products = 0;
       renderProducts();
     });
 
     $('#gtd-product-form').addEventListener('submit', async (event) => {
       event.preventDefault();
       try {
+        await loadProducts();
         state.products = await window.gtdApi.saveProduct({
           id: $('#gtd-product-id').value,
           name: $('#gtd-product-name').value,
@@ -305,8 +341,7 @@
       showToast('Откройте инструмент в Aromat Tools.', 'error');
       return;
     }
-    boot().catch((error) => showToast(error.message, 'error'));
-    loadProducts().catch((error) => showToast(error.message, 'error'));
+    boot();
   }
   document.addEventListener('screen-changed', startGtd);
 })()

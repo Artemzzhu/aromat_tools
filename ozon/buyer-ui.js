@@ -67,7 +67,8 @@
       return
     }
     get('progress-message').textContent = progress.stage === 'images' ? 'Загружаем фотографии товаров…'
-      : 'Проверено отправлений ' + formatCount.format(progress.scanned) + ' · Совпадений ' + formatCount.format(progress.matched)
+      : (progress.cached ? 'Проверено новых отправлений ' : 'Проверено отправлений ') +
+        formatCount.format(progress.scanned) + ' · Совпадений ' + formatCount.format(progress.matched)
   })
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
