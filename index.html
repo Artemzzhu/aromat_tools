@@ -644,7 +644,22 @@
           <p>Количество заказанных товаров и процент отмен учитывают только полученные и отменённые штуки.</p>
           <div class="ozon-table-scroll" tabindex="0" aria-label="Сводка по покупателям">
             <table class="ozon-table">
-              <thead><tr><th scope="col">Номер покупателя</th><th scope="col">Заказано товаров, шт.</th><th scope="col">Отмены товаров, %</th><th scope="col">Кластер получения</th></tr></thead>
+              <thead>
+                <tr>
+                  <th scope="col">Номер покупателя</th>
+                  <th scope="col" aria-sort="descending">
+                    <button type="button" class="buyer-sort" data-buyer-sort="quantity">
+                      Заказано товаров, шт. <span aria-hidden="true">↓</span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" class="buyer-sort" data-buyer-sort="cancellations" title="Сортировать по доле выкупа">
+                      Отмены товаров, % <span aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">Кластер получения</th>
+                </tr>
+              </thead>
               <tbody id="buyer-annual-rows"></tbody>
             </table>
           </div>

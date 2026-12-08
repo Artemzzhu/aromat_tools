@@ -95,3 +95,13 @@
 #buyer-annual-view .ozon-table td { padding-inline: 14px; }
 
 #buyer-annual-view td:nth-child(3) small { white-space: normal; }
+
+#buyer-annual-view .buyer-sort {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+#buyer-annual-view .buyer-sort span { display: inline-block; min-width: 1em; }
+#buyer-annual-view .buyer-sort:hover { text-decoration: underline; }

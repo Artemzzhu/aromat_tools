@@ -115,10 +115,48 @@
 
   const pageSize = 100
   const formatPercent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 })
-  const cancelRate = ({ received, cancelled }) => received + cancelled
-    ? formatPercent.format(cancelled / (received + cancelled)) : '—'
+  const orderedQuantity = ({ received, cancelled }) => received + cancelled
+  const cancellationShare = (buyer) => orderedQuantity(buyer) ? buyer.cancelled / orderedQuantity(buyer) : null
+  const cancelRate = (buyer) => {
+    const share = cancellationShare(buyer)
+    return share === null ? '—' : formatPercent.format(share)
+  }
+  const metrics = { quantity: orderedQuantity, cancellations: cancellationShare }
+  const sortButtons = [...get('annual-view').querySelectorAll('[data-buyer-sort]')]
+  let sortColumn = 'quantity'
+  let sortDirection = -1
   let annualRows = []
   let currentPage = 0
+
+  function sortAnnualRows() {
+    const metric = metrics[sortColumn]
+    annualRows.sort((left, right) => {
+      const first = metric(left)
+      const second = metric(right)
+      const order = first === null || second === null
+        ? Number(first === null) - Number(second === null)
+        : sortDirection * (first - second)
+      return order || left.prefix.localeCompare(right.prefix)
+    })
+    for (const button of sortButtons) {
+      const header = button.closest('th')
+      const selected = button.dataset.buyerSort === sortColumn
+      if (selected) header.setAttribute('aria-sort', sortDirection === 1 ? 'ascending' : 'descending')
+      else header.removeAttribute('aria-sort')
+      button.querySelector('span').textContent = selected ? (sortDirection === 1 ? '↑' : '↓') : ''
+    }
+    currentPage = 0
+    renderAnnualPage()
+  }
+
+  for (const button of sortButtons) {
+    button.addEventListener('click', () => {
+      const column = button.dataset.buyerSort
+      sortDirection = sortColumn === column ? -sortDirection : column === 'quantity' ? -1 : 1
+      sortColumn = column
+      sortAnnualRows()
+    })
+  }
 
   function renderAnnualPage() {
     const pages = Math.ceil(annualRows.length / pageSize)
@@ -126,7 +164,7 @@
     for (const buyer of annualRows.slice(currentPage * pageSize, (currentPage + 1) * pageSize)) {
       const row = document.createElement('tr')
       row.insertCell().textContent = buyer.prefix
-      row.insertCell().textContent = formatCount.format(buyer.received + buyer.cancelled)
+      row.insertCell().textContent = formatCount.format(orderedQuantity(buyer))
       const cancellations = row.insertCell()
       cancellations.textContent = cancelRate(buyer)
       const quantities = document.createElement('small')
@@ -159,7 +197,6 @@
       }
       const { period, rows, totals, complete, financialUnavailable, missingQuantities } = result.data
       annualRows = rows
-      currentPage = 0
       get('annual-status').textContent = rows.length ? 'Покупателей ' + formatCount.format(rows.length)
         : complete ? 'Покупателей с тремя и более заказами не найдено.' : 'Среди загруженных отправлений совпадений пока нет.'
       get('annual-rate').textContent = (complete ? 'Общий процент отмен товаров за 12 месяцев' : 'Процент отмен товаров по загруженным отправлениям') +
@@ -174,7 +211,7 @@
       get('annual-warning').textContent = warnings.join(' ')
       get('annual-warning').hidden = !warnings.length
       get('annual-period').textContent = 'Период с ' + date(period.since) + ' по ' + date(period.to)
-      renderAnnualPage()
+      sortAnnualRows()
       get('annual-results').hidden = !rows.length
     } catch {
       get('annual-status').textContent = 'Не удалось загрузить список покупателей. Повторите попытку.'
