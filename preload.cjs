@@ -70,3 +70,11 @@ contextBridge.exposeInMainWorld('ozonBuyer', {
     ipcRenderer.on('ozon:buyer-progress', (_event, message) => callback(message))
   }
 })
+
+contextBridge.exposeInMainWorld('ozonLost', {
+  load: (input) => ipcRenderer.invoke('ozon:lost-load', input),
+  export: () => ipcRenderer.invoke('ozon:lost-export'),
+  onProgress: (callback) => {
+    ipcRenderer.on('ozon:lost-progress', (_event, message) => callback(message))
+  }
+})

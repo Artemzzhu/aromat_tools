@@ -16,6 +16,7 @@
   <script defer src="scan.js"></script>
   <script defer src="ozon/ui.js"></script>
   <script defer src="ozon/buyer-ui.js"></script>
+  <script defer src="ozon/lost-ui.js"></script>
   <script defer src="gtd/ui.js"></script>
   <script defer src="market/ui.js"></script>
 </head>
@@ -39,6 +40,7 @@
       <button type="button" data-screen="scan"><svg aria-hidden="true"><use href="#scan-icon"></use></svg>Дублер Честного знака</button>
       <button type="button" data-screen="ozon-fbo"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Поставки Ozon FBO</button>
       <button type="button" data-screen="ozon-buyer"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Проверка покупателя</button>
+      <button type="button" data-screen="ozon-lost"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Потерянные товары</button>
       <button type="button" data-screen="gtd"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Заполнение ГТД</button>
       <button type="button" data-screen="market"><svg aria-hidden="true"><use href="#ozon-box"></use></svg>Анализ акций Маркета</button>
     </nav>
@@ -79,6 +81,12 @@
             <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
             <span class="card-title">Проверка покупателя</span>
             <span class="card-description">Поиск заказов Ozon FBS по номеру отправления</span>
+            <span class="card-link">Открыть <svg aria-hidden="true"><use href="#arrow"></use></svg></span>
+          </button>
+          <button type="button" class="card" data-screen="ozon-lost">
+            <span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span>
+            <span class="card-title">Потерянные товары</span>
+            <span class="card-description">Сверка отправлений, возвратов и компенсаций Ozon FBS и FBO</span>
             <span class="card-link">Открыть <svg aria-hidden="true"><use href="#arrow"></use></svg></span>
           </button>
           <button type="button" class="card" data-screen="gtd">
@@ -670,6 +678,53 @@
           </div>
         </div>
       </div>
+    </section>
+    <section id="ozon-lost" class="session ozon" hidden>
+      <header class="ozon-heading">
+        <div><span class="tile mint"><svg aria-hidden="true"><use href="#ozon-box"></use></svg></span><h1 tabindex="-1">Потерянные товары</h1></div>
+      </header>
+      <div class="ozon-panel">
+        <form class="ozon-controls" id="lost-form">
+          <label>С <input type="date" id="lost-from" required></label>
+          <label>По <input type="date" id="lost-to" required></label>
+          <label>Порог задержки, дн. <input type="number" id="lost-delay" min="1" max="365" value="14" required></label>
+          <button type="submit" class="print-action" id="lost-load">Сверить FBS и FBO</button>
+          <button type="button" class="secondary-action" id="lost-export" disabled>Выгрузить Excel</button>
+        </form>
+        <p>Период включает отправления по дате обработки и возвраты по дате изменения статуса.</p>
+        <p id="lost-status" role="status"></p>
+        <details id="lost-warnings" hidden><summary id="lost-warning-title"></summary><ul id="lost-issues"></ul></details>
+      </div>
+      <div class="ozon-panel lost-results" id="lost-results" hidden>
+        <div class="ozon-controls lost-metrics" id="lost-metrics"></div>
+        <div class="ozon-controls">
+          <label>Схема <select id="lost-scheme"><option value="">Все</option><option>FBS</option><option>FBO</option></select></label>
+          <label>Случаи <select id="lost-filter">
+            <option value="flagged">Подозрения и утраты</option><option value="review">Требуют сверки</option><option value="all">Все позиции</option>
+          </select></label>
+          <label class="ozon-search">Поиск <input id="lost-query" type="search" placeholder="Товар, артикул, SKU, отправление"></label>
+        </div>
+        <div class="ozon-table-scroll" tabindex="0" aria-label="Сверка товаров">
+          <table class="ozon-table"><thead><tr><th>Отправление</th><th>Товар</th><th>В отправлении</th><th>Возвращено</th>
+            <th>Под подозрением</th><th>Утрата подтверждена</th><th>Основание</th><th>Компенсация</th></tr></thead><tbody id="lost-rows"></tbody></table>
+        </div>
+        <div class="ozon-controls lost-pages">
+          <button type="button" class="secondary-action" id="lost-prev">Назад</button><span id="lost-page"></span>
+          <button type="button" class="secondary-action" id="lost-next">Далее</button>
+        </div>
+      </div>
+      <dialog class="ozon-dialog ozon-detail" id="lost-detail">
+        <div class="ozon-heading"><h2 id="lost-detail-title"></h2><form method="dialog"><button class="secondary-action">Закрыть</button></form></div>
+        <p id="lost-detail-summary"></p>
+        <div class="ozon-controls lost-pages">
+          <button type="button" class="secondary-action" id="lost-copy">Скопировать данные для обращения</button>
+          <span id="lost-copy-status" role="status"></span>
+        </div>
+        <div class="ozon-table-scroll"><table class="ozon-table"><thead><tr><th>ID возврата</th><th>Штук</th>
+          <th>Статус возврата</th><th>Дата</th><th>Пункт</th><th>Статус компенсации</th></tr></thead><tbody id="lost-detail-returns"></tbody></table></div>
+        <div class="ozon-table-scroll"><table class="ozon-table"><thead><tr><th>Начисление</th><th>SKU</th>
+          <th>Дата</th><th>Сумма</th></tr></thead><tbody id="lost-detail-finance"></tbody></table></div>
+      </dialog>
     </section>
   </main>
 </body>

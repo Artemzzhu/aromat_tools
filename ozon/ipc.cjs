@@ -147,6 +147,39 @@ function registerOzon() {
     return loadBuyerData(event, listRepeatBuyers)
   })
 
+  let lostReport
+  let lostRunning = false
+  handle('lost-load', async ({ sender }, input) => {
+    if (lostRunning) throw displayError('Сверка товаров уже идёт.')
+    const { validateLostInput, loadLostItems } = require('./lost.cjs')
+    const period = validateLostInput(input)
+    if (!period || period.start > Date.now()) throw displayError('Выберите период до года и порог задержки от 1 до 365 дней.')
+    lostRunning = true
+    try {
+      const credentials = await requireCredentials().catch((error) => { throw displayError(error.message) })
+      const report = await operation(() => loadLostItems(getClient(credentials), period, {
+        progress: (message) => { if (!sender.isDestroyed()) sender.send('ozon:lost-progress', message) }
+      }), 'Не удалось сверить отправления и возвраты Ozon.')
+      lostReport = { clientId: credentials.clientId, report }
+      return report
+    } finally {
+      lostRunning = false
+    }
+  })
+  handle('lost-export', async ({ sender }) => {
+    const credentials = await requireCredentials().catch((error) => { throw displayError(error.message) })
+    if (!lostReport || lostReport.clientId !== credentials.clientId) throw displayError('Сначала загрузите отчёт по текущему кабинету Ozon.')
+    const { report } = lostReport
+    const options = { title: 'Выгрузка потерянных товаров Ozon', defaultPath: 'Ozon-потери-' + report.from + '-' + report.to + '.xlsx',
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }] }
+    const owner = BrowserWindow.fromWebContents(sender)
+    const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return false
+    const { createLostWorkbook } = require('./lost-export.cjs')
+    await operation(() => createLostWorkbook(report).xlsx.writeFile(result.filePath), 'Не удалось сохранить Excel.')
+    return true
+  })
+
   handle('settings', async () => {
     try {
       const credentials = await readCredentials()

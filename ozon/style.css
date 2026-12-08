@@ -105,3 +105,14 @@
 }
 #buyer-annual-view .buyer-sort span { display: inline-block; min-width: 1em; }
 #buyer-annual-view .buyer-sort:hover { text-decoration: underline; }
+
+#ozon-lost { max-width: 1280px; }
+#ozon-lost .lost-results, #ozon-lost .lost-pages { margin-top: 12px; }
+#ozon-lost .lost-metrics { margin-bottom: 12px; }
+#ozon-lost .lost-metrics strong { padding: 8px; background: #e4eae2; border-radius: 6px; font-size: 14px; }
+#ozon-lost th:nth-child(n + 3):nth-child(-n + 6) { min-width: 92px; }
+#ozon-lost td:nth-child(2) { min-width: 170px; }
+#ozon-lost td:nth-child(7) { min-width: 175px; }
+#ozon-lost td small { display: block; color: var(--muted); margin-top: 4px; }
+#ozon-lost #lost-warnings { margin-top: 10px; }
+#ozon-lost #lost-issues { max-height: 160px; overflow: auto; }
